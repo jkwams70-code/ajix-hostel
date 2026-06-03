@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "accounts": [
+    {
+      "email": "kofi@gmail.com",
+      "fullName": "Will",
+      "phone": "1234567",
+      "passwordSalt": "c5135d9f7fb0bd37c473b3cd55c09e73",
+      "passwordHash": "d62f33c0df24a6b36250d02117d6e1fe8a1b1e29a3288da342167ece87ebc6853390848bec9fad57af9c037be0ccabee98eede1e83a362b10f9e207d3318e9b2",
+      "favoriteHostelIds": [],
+      "createdAt": "2026-05-02T03:42:33.773Z",
+      "updatedAt": "2026-05-02T03:42:33.773Z"
+    }
+  ],
+  "updatedAt": "2026-05-02T03:42:34.188Z"
+}

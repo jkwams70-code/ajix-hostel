@@ -1,0 +1,176 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=DM+Sans:wght@300;400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --primary: 271 68% 42%;
+    --primary-foreground: 0 0% 100%;
+    --accent: 38 93% 50%;
+    --accent-foreground: 0 0% 100%;
+    --background: 240 10% 97%;
+    --foreground: 240 10% 10%;
+    --card: 0 0% 100%;
+    --card-foreground: 240 10% 10%;
+    --muted: 240 5% 94%;
+    --muted-foreground: 240 5% 45%;
+    --border: 240 5% 88%;
+    --success: 160 60% 40%;
+    --warning: 38 93% 50%;
+    --danger: 0 72% 51%;
+    --radius: 0.75rem;
+  }
+
+  * {
+    @apply border-border;
+    box-sizing: border-box;
+  }
+
+  body {
+    @apply bg-background;
+    font-family: 'DM Sans', sans-serif;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Plus Jakarta Sans', sans-serif;
+  }
+}
+
+@layer utilities {
+  .font-display {
+    font-family: 'Plus Jakarta Sans', sans-serif;
+  }
+
+  .font-body {
+    font-family: 'DM Sans', sans-serif;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .gradient-primary {
+    background: linear-gradient(135deg, #6C22B4 0%, #9333EA 100%);
+  }
+
+  .gradient-amber {
+    background: linear-gradient(135deg, #F97316 0%, #FBBF24 100%);
+  }
+
+  .gradient-hero {
+    background: linear-gradient(135deg, #4A0E8F 0%, #6C22B4 40%, #9333EA 100%);
+  }
+
+  .text-gradient {
+    background: linear-gradient(135deg, #F59E0B, #F97316);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .card-hover {
+    @apply transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5;
+  }
+
+  .btn-primary {
+    @apply gradient-primary text-white font-semibold px-6 py-3 rounded-xl transition-all duration-150 hover:opacity-90 active:scale-95 shadow-md hover:shadow-lg;
+    font-family: 'Plus Jakarta Sans', sans-serif;
+  }
+
+  .btn-amber {
+    @apply gradient-amber text-white font-semibold px-6 py-3 rounded-xl transition-all duration-150 hover:opacity-90 active:scale-95 shadow-md hover:shadow-lg;
+    font-family: 'Plus Jakarta Sans', sans-serif;
+  }
+
+  .badge-active {
+    @apply bg-emerald-100 text-emerald-700 border border-emerald-200;
+  }
+
+  .badge-pending {
+    @apply bg-amber-100 text-amber-700 border border-amber-200;
+  }
+
+  .badge-rejected {
+    @apply bg-red-100 text-red-700 border border-red-200;
+  }
+
+  .badge-draft {
+    @apply bg-slate-100 text-slate-600 border border-slate-200;
+  }
+
+  .badge-booked {
+    @apply bg-blue-100 text-blue-700 border border-blue-200;
+  }
+}
+
+@layer components {
+  .sidebar-item {
+    @apply flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150 cursor-pointer;
+  }
+
+  .sidebar-item-active {
+    @apply bg-violet-100 text-violet-700;
+  }
+
+  .sidebar-item-inactive {
+    @apply text-slate-600 hover:bg-slate-100 hover:text-slate-900;
+  }
+
+  .input-field {
+    @apply w-full px-4 py-3 rounded-xl border border-slate-200 bg-white text-slate-900 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent transition-all duration-150;
+    font-family: 'DM Sans', sans-serif;
+  }
+
+  .label-text {
+    @apply block text-sm font-semibold text-slate-700 mb-1.5;
+    font-family: 'Plus Jakarta Sans', sans-serif;
+  }
+
+  .helper-text {
+    @apply text-xs text-slate-500 mt-1;
+  }
+
+  .error-text {
+    @apply text-xs text-red-500 mt-1 flex items-center gap-1;
+  }
+
+  .section-card {
+    @apply bg-white rounded-2xl border border-slate-100 shadow-sm p-6;
+  }
+}
+
+/* Animations */
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes pulse-highlight {
+  0%, 100% { background-color: transparent; }
+  50% { background-color: rgba(245, 158, 11, 0.1); }
+}
+
+.animate-fade-in-up {
+  animation: fadeInUp 0.4s ease forwards;
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.3s ease forwards;
+}
+
+.animate-pulse-highlight {
+  animation: pulse-highlight 1s ease;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #f1f5f9; }
+::-webkit-scrollbar-thumb { background: #c4b5fd; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #8b5cf6; }

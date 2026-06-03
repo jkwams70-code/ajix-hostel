@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "accounts": [
+    {
+      "email": "kwame@gmail.com",
+      "fullName": "kwame",
+      "passwordSalt": "b93792bc28504cee80daf3b1f049851a",
+      "passwordHash": "d788d9f7fb3db1bf58bbf803e1fc7ac0a85d9f6cf0529c97b5c0cc58087a313ce520ca5f6ba15c8d4ca945f2bc6cc32e1343858e6668ed57ce7a7cac8120ecc8",
+      "createdAt": "2026-06-03T16:48:53.536Z",
+      "updatedAt": "2026-06-03T16:48:53.536Z"
+    },
+    {
+      "email": "jkwams70@gmail.com",
+      "fullName": "John Etor",
+      "avatar": "/api/uploads/agent-avatar-1780503486842-94ccc9056d.jpg",
+      "passwordSalt": "8653a89db5b2d4502e530da4c866466d",
+      "passwordHash": "7fcdf649b845c3eebe8abc1014ed3381b4901f27ab8ab58472097fda6df6dfdb591fe3969ec1ab8d793a0edbfe7193ccbbf2f44251a8ede1f63ecebdd8d61e5f",
+      "createdAt": "2026-06-03T16:18:07.977Z",
+      "updatedAt": "2026-06-03T16:18:07.977Z"
+    }
+  ],
+  "updatedAt": "2026-06-03T16:48:53.628Z"
+}

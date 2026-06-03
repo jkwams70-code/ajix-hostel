@@ -1,0 +1,1726 @@
+{
+  "version": 1,
+  "listings": [
+    {
+      "id": "lst-1780504325751",
+      "name": "ROYAL HOSTEL",
+      "school": "KNUST",
+      "location": "House 12, Tafo",
+      "distance": "10 min walk to campus",
+      "price": "GHS 1000",
+      "period": "per semester",
+      "rating": null,
+      "reviewCount": 0,
+      "roomTypes": [
+        "Single",
+        "Double",
+        "Self-contained"
+      ],
+      "amenities": [
+        "Bed",
+        "Mattress",
+        "Fan",
+        "Kitchen",
+        "Bathroom",
+        "Meters",
+        "Wardrobe",
+        "WiFi",
+        "A/C",
+        "TV",
+        "Running Water",
+        "Security",
+        "Generator"
+      ],
+      "rules": [],
+      "roomDetails": [
+        {
+          "id": "room-001",
+          "type": "Single",
+          "price": "1000",
+          "period": "per semester",
+          "totalRooms": 20,
+          "amenities": [
+            "Bed",
+            "Mattress",
+            "Fan",
+            "Kitchen",
+            "Bathroom",
+            "Meters",
+            "Wardrobe",
+            "WiFi",
+            "A/C",
+            "TV",
+            "Running Water",
+            "Security",
+            "Generator"
+          ],
+          "photos": [
+            "/api/uploads/hostel-room-1780504322476-ee48487853.jpg"
+          ]
+        },
+        {
+          "id": "room-002",
+          "type": "Double",
+          "price": "800",
+          "period": "per semester",
+          "totalRooms": 50,
+          "amenities": [
+            "Bed",
+            "Mattress",
+            "Kitchen",
+            "Bathroom",
+            "Meters",
+            "Wardrobe",
+            "Security",
+            "Running Water"
+          ],
+          "photos": [
+            "/api/uploads/hostel-room-1780504322493-bb4cc6b447.jpg"
+          ]
+        },
+        {
+          "id": "room-003",
+          "type": "Self-contained",
+          "price": "1500",
+          "period": "per semester",
+          "totalRooms": 10,
+          "amenities": [
+            "Bed",
+            "Mattress",
+            "Fan",
+            "Kitchen",
+            "Bathroom",
+            "Wardrobe",
+            "Meters",
+            "Generator",
+            "WiFi",
+            "Security",
+            "A/C",
+            "TV",
+            "Running Water"
+          ],
+          "photos": [
+            "/api/uploads/hostel-room-1780504322502-24242d668e.jpg"
+          ]
+        }
+      ],
+      "available": 80,
+      "totalRooms": 80,
+      "verified": true,
+      "status": "active",
+      "flagged": false,
+      "source": "agent",
+      "externalRef": "legacy:jkwams70@gmail.com:lst-1780504325751",
+      "submittedAt": "2026-06-03T16:32:05.751Z",
+      "updatedAt": "2026-06-03T16:36:49.925Z",
+      "image": "https://images.unsplash.com/photo-1540518614846-7eded433c457?w=300&q=70",
+      "photos": [
+        "https://images.unsplash.com/photo-1540518614846-7eded433c457?w=300&q=70",
+        "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=300&q=70",
+        "https://images.unsplash.com/photo-1631049307264-da0ec9d70304?w=300&q=70",
+        "/api/uploads/hostel-room-1780504322476-ee48487853.jpg",
+        "/api/uploads/hostel-room-1780504322493-bb4cc6b447.jpg",
+        "/api/uploads/hostel-room-1780504322502-24242d668e.jpg"
+      ],
+      "imageAlt": "ROYAL HOSTEL",
+      "tag": "New Listing",
+      "tagColor": "bg-blue-500 text-white",
+      "agentId": "agent-3542101583",
+      "agentName": "Jkwams",
+      "agentAvatar": "/api/uploads/agent-avatar-1780503486842-94ccc9056d.jpg",
+      "agentPhone": "+233542101583",
+      "agentWhatsApp": "+233542101583",
+      "agentEmail": "jkwams70@gmail.com"
+    },
+    {
+      "id": "lst-1777163312000",
+      "name": "Citadel Hostel",
+      "school": "UDS",
+      "location": "UDS, Tamale",
+      "distance": "Walking distance (< 5 min)",
+      "price": "GHS 2500",
+      "period": "per academic year",
+      "rating": null,
+      "reviewCount": 0,
+      "roomTypes": [
+        "Double Room",
+        "Single Room"
+      ],
+      "amenities": [
+        "Security",
+        "Running Water",
+        "Fan",
+        "Kitchen",
+        "Bed",
+        "Bathroom",
+        "Meters",
+        "Wardrobe",
+        "Mattress"
+      ],
+      "available": 15,
+      "totalRooms": 110,
+      "verified": true,
+      "status": "active",
+      "flagged": false,
+      "source": "agent",
+      "externalRef": "legacy:kwame@gmail.com:lst-1777163312000",
+      "submittedAt": "2026-04-26T00:28:31.991Z",
+      "updatedAt": "2026-05-02T16:16:26.321Z",
+      "image": "https://images.unsplash.com/photo-1555854877-bab0e564b8d5?w=300&q=70",
+      "imageAlt": "Citadel Hostel",
+      "tag": "New Listing",
+      "tagColor": "bg-blue-500 text-white",
+      "agentId": "agent-0543270100",
+      "agentName": "Kwams Agency",
+      "agentPhone": "0543270100",
+      "agentWhatsApp": "0543270100",
+      "agentEmail": "kwame@gmail.com",
+      "photos": [
+        "https://images.unsplash.com/photo-1555854877-bab0e564b8d5?w=300&q=70",
+        "https://images.unsplash.com/photo-1540518614846-7eded433c457?w=300&q=70",
+        "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=300&q=70"
+      ],
+      "roomDetails": [
+        {
+          "id": "room-001",
+          "type": "Double Room",
+          "price": "2500",
+          "period": "per academic year",
+          "totalRooms": 12,
+          "amenities": [
+            "Security",
+            "Running Water"
+          ],
+          "photos": []
+        },
+        {
+          "id": "room-002",
+          "type": "Single Room",
+          "price": "3000",
+          "period": "per academic year",
+          "totalRooms": 98,
+          "amenities": [
+            "Fan",
+            "Kitchen",
+            "Bed",
+            "Bathroom",
+            "Meters",
+            "Wardrobe",
+            "Running Water",
+            "Mattress",
+            "Security"
+          ],
+          "photos": []
+        }
+      ],
+      "rules": []
+    },
+    {
+      "id": "hostel-001",
+      "name": "Prestige Court Hostel",
+      "school": "KNUST",
+      "location": "Ayeduase, Kumasi",
+      "distance": "5 min walk to campus",
+      "price": "GHS 650",
+      "period": "per semester",
+      "rating": 4.8,
+      "reviewCount": 124,
+      "roomTypes": [
+        "Single",
+        "Double",
+        "Self-contained"
+      ],
+      "amenities": [
+        "WiFi",
+        "Generator",
+        "A/C",
+        "Security"
+      ],
+      "available": 3,
+      "totalRooms": 48,
+      "verified": true,
+      "status": "active",
+      "flagged": false,
+      "source": "catalog",
+      "submittedAt": "2026-04-25T21:44:11.874Z",
+      "updatedAt": "2026-04-25T21:44:11.874Z",
+      "image": "https://images.unsplash.com/photo-1726152163134-8b98a48e7774?auto=format&fit=crop&w=1200&q=70",
+      "imageAlt": "Modern multi-story hostel building with white exterior and large windows in Ghana",
+      "tag": "Most Popular",
+      "tagColor": "bg-amber-400 text-white",
+      "agentId": "agent-3245678901",
+      "agentName": "Kwame Asante",
+      "agentPhone": "+233 24 567 8901",
+      "agentWhatsApp": "+233245678901",
+      "agentEmail": "kwame-asante@ajix-agent.local",
+      "photos": [
+        "https://images.unsplash.com/photo-1726152163134-8b98a48e7774?auto=format&fit=crop&w=1200&q=70",
+        "https://images.unsplash.com/photo-1570129477492-45c003edd2be?auto=format&fit=crop&w=1200&q=70",
+        "https://images.unsplash.com/photo-1560185008-b033106af5c3?auto=format&fit=crop&w=1200&q=70"
+      ],
+      "roomDetails": [
+        {
+          "id": "legacy-room-hostel-001-1",
+          "type": "Single",
+          "price": "650",
+          "period": "per semester",
+          "totalRooms": 46,
+          "amenities": [
+            "WiFi",
+            "Generator",
+            "A/C",
+            "Security"
+          ],
+          "photos": [
+            "https://images.unsplash.com/photo-1726152163134-8b98a48e7774?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1570129477492-45c003edd2be?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1560185008-b033106af5c3?auto=format&fit=crop&w=1200&q=70"
+          ]
+        },
+        {
+          "id": "legacy-room-hostel-001-2",
+          "type": "Double",
+          "price": "650",
+          "period": "per semester",
+          "totalRooms": 1,
+          "amenities": [
+            "WiFi",
+            "Generator",
+            "A/C",
+            "Security"
+          ],
+          "photos": [
+            "https://images.unsplash.com/photo-1726152163134-8b98a48e7774?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1570129477492-45c003edd2be?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1560185008-b033106af5c3?auto=format&fit=crop&w=1200&q=70"
+          ]
+        },
+        {
+          "id": "legacy-room-hostel-001-3",
+          "type": "Self-contained",
+          "price": "650",
+          "period": "per semester",
+          "totalRooms": 1,
+          "amenities": [
+            "WiFi",
+            "Generator",
+            "A/C",
+            "Security"
+          ],
+          "photos": [
+            "https://images.unsplash.com/photo-1726152163134-8b98a48e7774?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1570129477492-45c003edd2be?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1560185008-b033106af5c3?auto=format&fit=crop&w=1200&q=70"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hostel-002",
+      "name": "Unity Halls Legon",
+      "school": "UG Legon",
+      "location": "East Legon, Accra",
+      "distance": "8 min walk to campus",
+      "price": "GHS 580",
+      "period": "per semester",
+      "rating": 4.6,
+      "reviewCount": 89,
+      "roomTypes": [
+        "Double",
+        "Triple",
+        "Self-contained"
+      ],
+      "amenities": [
+        "WiFi",
+        "Generator",
+        "Security"
+      ],
+      "available": 12,
+      "totalRooms": 60,
+      "verified": true,
+      "status": "active",
+      "flagged": true,
+      "source": "catalog",
+      "submittedAt": "2026-04-24T21:44:11.874Z",
+      "updatedAt": "2026-05-01T22:53:20.761Z",
+      "image": "https://img.rocket.new/generatedImages/rocket_gen_img_12c936ae9-1772145093120.png?width=1200&quality=70",
+      "imageAlt": "Clean student hostel room with two beds, wooden furniture and tiled floor",
+      "tag": "Halted by Admin",
+      "tagColor": "bg-slate-700 text-white",
+      "agentId": "agent-3201234567",
+      "agentName": "Abena Mensah",
+      "agentPhone": "+233 20 123 4567",
+      "agentWhatsApp": "+233201234567",
+      "agentEmail": "abena-mensah@ajix-agent.local",
+      "photos": [
+        "https://img.rocket.new/generatedImages/rocket_gen_img_12c936ae9-1772145093120.png?width=1200&quality=70",
+        "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?auto=format&fit=crop&w=1200&q=70",
+        "https://images.unsplash.com/photo-1616593969747-4797dc75033e?auto=format&fit=crop&w=1200&q=70"
+      ],
+      "roomDetails": [
+        {
+          "id": "legacy-room-hostel-002-1",
+          "type": "Double",
+          "price": "580",
+          "period": "per semester",
+          "totalRooms": 58,
+          "amenities": [
+            "WiFi",
+            "Generator",
+            "Security"
+          ],
+          "photos": [
+            "https://img.rocket.new/generatedImages/rocket_gen_img_12c936ae9-1772145093120.png?width=1200&quality=70",
+            "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1616593969747-4797dc75033e?auto=format&fit=crop&w=1200&q=70"
+          ]
+        },
+        {
+          "id": "legacy-room-hostel-002-2",
+          "type": "Triple",
+          "price": "580",
+          "period": "per semester",
+          "totalRooms": 1,
+          "amenities": [
+            "WiFi",
+            "Generator",
+            "Security"
+          ],
+          "photos": [
+            "https://img.rocket.new/generatedImages/rocket_gen_img_12c936ae9-1772145093120.png?width=1200&quality=70",
+            "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1616593969747-4797dc75033e?auto=format&fit=crop&w=1200&q=70"
+          ]
+        },
+        {
+          "id": "legacy-room-hostel-002-3",
+          "type": "Self-contained",
+          "price": "580",
+          "period": "per semester",
+          "totalRooms": 1,
+          "amenities": [
+            "WiFi",
+            "Generator",
+            "Security"
+          ],
+          "photos": [
+            "https://img.rocket.new/generatedImages/rocket_gen_img_12c936ae9-1772145093120.png?width=1200&quality=70",
+            "https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1616593969747-4797dc75033e?auto=format&fit=crop&w=1200&q=70"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hostel-003",
+      "name": "Volta View Residence",
+      "school": "UHAS",
+      "location": "Ho Town Centre",
+      "distance": "12 min walk to campus",
+      "price": "GHS 420",
+      "period": "per semester",
+      "rating": 4.4,
+      "reviewCount": 56,
+      "roomTypes": [
+        "Single",
+        "Double"
+      ],
+      "amenities": [
+        "Generator",
+        "Security"
+      ],
+      "available": 8,
+      "totalRooms": 32,
+      "verified": true,
+      "status": "active",
+      "flagged": false,
+      "source": "catalog",
+      "submittedAt": "2026-04-23T21:44:11.874Z",
+      "updatedAt": "2026-04-26T00:41:40.559Z",
+      "image": "https://img.rocket.new/generatedImages/rocket_gen_img_135f90366-1772939271266.png?width=1200&quality=70",
+      "imageAlt": "Affordable hostel room with single bed and study desk near university in Ghana",
+      "tag": null,
+      "tagColor": "",
+      "agentId": "agent-3547890123",
+      "agentName": "Edem Agbeko",
+      "agentPhone": "+233 54 789 0123",
+      "agentWhatsApp": "+233547890123",
+      "agentEmail": "edem-agbeko@ajix-agent.local",
+      "photos": [
+        "https://img.rocket.new/generatedImages/rocket_gen_img_135f90366-1772939271266.png?width=1200&quality=70",
+        "https://images.unsplash.com/photo-1598928506311-c55ded91a20c?auto=format&fit=crop&w=1200&q=70",
+        "https://images.unsplash.com/photo-1600210492486-724fe5c67fb3?auto=format&fit=crop&w=1200&q=70"
+      ],
+      "roomDetails": [
+        {
+          "id": "legacy-room-hostel-003-1",
+          "type": "Single",
+          "price": "420",
+          "period": "per semester",
+          "totalRooms": 31,
+          "amenities": [
+            "Generator",
+            "Security"
+          ],
+          "photos": [
+            "https://img.rocket.new/generatedImages/rocket_gen_img_135f90366-1772939271266.png?width=1200&quality=70",
+            "https://images.unsplash.com/photo-1598928506311-c55ded91a20c?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1600210492486-724fe5c67fb3?auto=format&fit=crop&w=1200&q=70"
+          ]
+        },
+        {
+          "id": "legacy-room-hostel-003-2",
+          "type": "Double",
+          "price": "420",
+          "period": "per semester",
+          "totalRooms": 1,
+          "amenities": [
+            "Generator",
+            "Security"
+          ],
+          "photos": [
+            "https://img.rocket.new/generatedImages/rocket_gen_img_135f90366-1772939271266.png?width=1200&quality=70",
+            "https://images.unsplash.com/photo-1598928506311-c55ded91a20c?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1600210492486-724fe5c67fb3?auto=format&fit=crop&w=1200&q=70"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hostel-004",
+      "name": "Northern Star Lodge",
+      "school": "UDS",
+      "location": "Sagnarigu, Tamale",
+      "distance": "3 min drive to campus",
+      "price": "GHS 380",
+      "period": "per semester",
+      "rating": 4.2,
+      "reviewCount": 43,
+      "roomTypes": [
+        "Double",
+        "Triple"
+      ],
+      "amenities": [
+        "WiFi",
+        "Generator"
+      ],
+      "available": 0,
+      "totalRooms": 40,
+      "verified": true,
+      "status": "booked",
+      "flagged": false,
+      "source": "catalog",
+      "submittedAt": "2026-04-22T21:44:11.874Z",
+      "updatedAt": "2026-04-26T00:41:33.735Z",
+      "image": "https://img.rocket.new/generatedImages/rocket_gen_img_1bd823401-1765064010852.png?width=1200&quality=70",
+      "imageAlt": "Student accommodation building exterior with parking area and green landscaping",
+      "tag": "Fully Booked",
+      "tagColor": "bg-red-500 text-white",
+      "agentId": "agent-3263456789",
+      "agentName": "Ibrahim Alhassan",
+      "agentPhone": "+233 26 345 6789",
+      "agentWhatsApp": "+233263456789",
+      "agentEmail": "ibrahim-alhassan@ajix-agent.local",
+      "photos": [
+        "https://img.rocket.new/generatedImages/rocket_gen_img_1bd823401-1765064010852.png?width=1200&quality=70",
+        "https://images.unsplash.com/photo-1484154218962-a197022b5858?auto=format&fit=crop&w=1200&q=70",
+        "https://images.unsplash.com/photo-1615874959474-d609969a20ed?auto=format&fit=crop&w=1200&q=70"
+      ],
+      "roomDetails": [
+        {
+          "id": "legacy-room-hostel-004-1",
+          "type": "Double",
+          "price": "380",
+          "period": "per semester",
+          "totalRooms": 39,
+          "amenities": [
+            "WiFi",
+            "Generator"
+          ],
+          "photos": [
+            "https://img.rocket.new/generatedImages/rocket_gen_img_1bd823401-1765064010852.png?width=1200&quality=70",
+            "https://images.unsplash.com/photo-1484154218962-a197022b5858?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1615874959474-d609969a20ed?auto=format&fit=crop&w=1200&q=70"
+          ]
+        },
+        {
+          "id": "legacy-room-hostel-004-2",
+          "type": "Triple",
+          "price": "380",
+          "period": "per semester",
+          "totalRooms": 1,
+          "amenities": [
+            "WiFi",
+            "Generator"
+          ],
+          "photos": [
+            "https://img.rocket.new/generatedImages/rocket_gen_img_1bd823401-1765064010852.png?width=1200&quality=70",
+            "https://images.unsplash.com/photo-1484154218962-a197022b5858?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1615874959474-d609969a20ed?auto=format&fit=crop&w=1200&q=70"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hostel-005",
+      "name": "Capitol Hill Suites",
+      "school": "UPSA",
+      "location": "Accra New Town",
+      "distance": "10 min walk to campus",
+      "price": "GHS 720",
+      "period": "per semester",
+      "rating": 4.9,
+      "reviewCount": 201,
+      "roomTypes": [
+        "Self-contained",
+        "Studio"
+      ],
+      "amenities": [
+        "WiFi",
+        "Generator",
+        "A/C",
+        "Security"
+      ],
+      "available": 5,
+      "totalRooms": 36,
+      "verified": true,
+      "status": "active",
+      "flagged": false,
+      "source": "catalog",
+      "submittedAt": "2026-04-21T21:44:11.874Z",
+      "updatedAt": "2026-04-26T00:41:51.235Z",
+      "image": "https://img.rocket.new/generatedImages/rocket_gen_img_161e4d098-1772203621012.png?width=1200&quality=70",
+      "imageAlt": "Premium student hostel room with modern furnishings, air conditioning and large window",
+      "tag": "Premium",
+      "tagColor": "bg-violet-600 text-white",
+      "agentId": "agent-3556789012",
+      "agentName": "Nana Osei",
+      "agentPhone": "+233 55 678 9012",
+      "agentWhatsApp": "+233556789012",
+      "agentEmail": "nana-osei@ajix-agent.local",
+      "photos": [
+        "https://img.rocket.new/generatedImages/rocket_gen_img_161e4d098-1772203621012.png?width=1200&quality=70",
+        "https://images.unsplash.com/photo-1484101403633-562f891dc89a?auto=format&fit=crop&w=1200&q=70",
+        "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=1200&q=70"
+      ],
+      "roomDetails": [
+        {
+          "id": "legacy-room-hostel-005-1",
+          "type": "Self-contained",
+          "price": "720",
+          "period": "per semester",
+          "totalRooms": 35,
+          "amenities": [
+            "WiFi",
+            "Generator",
+            "A/C",
+            "Security"
+          ],
+          "photos": [
+            "https://img.rocket.new/generatedImages/rocket_gen_img_161e4d098-1772203621012.png?width=1200&quality=70",
+            "https://images.unsplash.com/photo-1484101403633-562f891dc89a?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=1200&q=70"
+          ]
+        },
+        {
+          "id": "legacy-room-hostel-005-2",
+          "type": "Studio",
+          "price": "720",
+          "period": "per semester",
+          "totalRooms": 1,
+          "amenities": [
+            "WiFi",
+            "Generator",
+            "A/C",
+            "Security"
+          ],
+          "photos": [
+            "https://img.rocket.new/generatedImages/rocket_gen_img_161e4d098-1772203621012.png?width=1200&quality=70",
+            "https://images.unsplash.com/photo-1484101403633-562f891dc89a?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=1200&q=70"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hostel-006",
+      "name": "Coastal Breeze Halls",
+      "school": "UCC",
+      "location": "Pedu, Cape Coast",
+      "distance": "6 min walk to campus",
+      "price": "GHS 460",
+      "period": "per semester",
+      "rating": 4.5,
+      "reviewCount": 77,
+      "roomTypes": [
+        "Single",
+        "Double",
+        "Triple"
+      ],
+      "amenities": [
+        "WiFi",
+        "Generator",
+        "Security"
+      ],
+      "available": 15,
+      "totalRooms": 52,
+      "verified": true,
+      "status": "active",
+      "flagged": true,
+      "source": "catalog",
+      "submittedAt": "2026-04-20T21:44:11.874Z",
+      "updatedAt": "2026-04-26T01:40:14.962Z",
+      "image": "https://img.rocket.new/generatedImages/rocket_gen_img_1666ada8b-1777070286984.png?width=1200&quality=70",
+      "imageAlt": "Well-maintained student hostel with balconies and clean common areas near university",
+      "tag": "New Listing",
+      "tagColor": "bg-blue-500 text-white",
+      "agentId": "agent-3234567890",
+      "agentName": "Ama Sekyi",
+      "agentPhone": "+233 23 456 7890",
+      "agentWhatsApp": "+233234567890",
+      "agentEmail": "ama-sekyi@ajix-agent.local",
+      "photos": [
+        "https://img.rocket.new/generatedImages/rocket_gen_img_1666ada8b-1777070286984.png?width=1200&quality=70",
+        "https://images.unsplash.com/photo-1460317442991-0ec209397118?auto=format&fit=crop&w=1200&q=70",
+        "https://images.unsplash.com/photo-1501183638710-841dd1904471?auto=format&fit=crop&w=1200&q=70"
+      ],
+      "roomDetails": [
+        {
+          "id": "legacy-room-hostel-006-1",
+          "type": "Single",
+          "price": "460",
+          "period": "per semester",
+          "totalRooms": 50,
+          "amenities": [
+            "WiFi",
+            "Generator",
+            "Security"
+          ],
+          "photos": [
+            "https://img.rocket.new/generatedImages/rocket_gen_img_1666ada8b-1777070286984.png?width=1200&quality=70",
+            "https://images.unsplash.com/photo-1460317442991-0ec209397118?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1501183638710-841dd1904471?auto=format&fit=crop&w=1200&q=70"
+          ]
+        },
+        {
+          "id": "legacy-room-hostel-006-2",
+          "type": "Double",
+          "price": "460",
+          "period": "per semester",
+          "totalRooms": 1,
+          "amenities": [
+            "WiFi",
+            "Generator",
+            "Security"
+          ],
+          "photos": [
+            "https://img.rocket.new/generatedImages/rocket_gen_img_1666ada8b-1777070286984.png?width=1200&quality=70",
+            "https://images.unsplash.com/photo-1460317442991-0ec209397118?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1501183638710-841dd1904471?auto=format&fit=crop&w=1200&q=70"
+          ]
+        },
+        {
+          "id": "legacy-room-hostel-006-3",
+          "type": "Triple",
+          "price": "460",
+          "period": "per semester",
+          "totalRooms": 1,
+          "amenities": [
+            "WiFi",
+            "Generator",
+            "Security"
+          ],
+          "photos": [
+            "https://img.rocket.new/generatedImages/rocket_gen_img_1666ada8b-1777070286984.png?width=1200&quality=70",
+            "https://images.unsplash.com/photo-1460317442991-0ec209397118?auto=format&fit=crop&w=1200&q=70",
+            "https://images.unsplash.com/photo-1501183638710-841dd1904471?auto=format&fit=crop&w=1200&q=70"
+          ]
+        }
+      ]
+    }
+  ],
+  "agents": [
+    {
+      "id": "agent-3542101583",
+      "name": "Jkwams",
+      "avatar": "/api/uploads/agent-avatar-1780503486842-94ccc9056d.jpg",
+      "email": "jkwams70@gmail.com",
+      "phone": "+233542101583",
+      "schools": [
+        "KNUST"
+      ],
+      "listings": 1,
+      "verified": true,
+      "status": "active",
+      "joinDate": "2026-06-03T16:32:05.751Z",
+      "avgRating": null,
+      "lastActivityAt": "2026-06-03T16:36:49.925Z"
+    },
+    {
+      "id": "agent-0543270100",
+      "name": "Kwams Agency",
+      "email": "kwame@gmail.com",
+      "phone": "0543270100",
+      "schools": [
+        "UDS"
+      ],
+      "listings": 1,
+      "verified": true,
+      "status": "active",
+      "joinDate": "2026-04-26T00:28:31.991Z",
+      "avgRating": null,
+      "lastActivityAt": "2026-05-02T16:16:26.321Z"
+    },
+    {
+      "id": "agent-3201234567",
+      "name": "Abena Mensah",
+      "email": "abena-mensah@ajix-agent.local",
+      "phone": "+233 20 123 4567",
+      "schools": [
+        "UG Legon"
+      ],
+      "listings": 1,
+      "verified": true,
+      "status": "active",
+      "joinDate": "2026-04-24T21:44:11.874Z",
+      "avgRating": 4.6,
+      "lastActivityAt": "2026-05-01T22:53:20.761Z"
+    },
+    {
+      "id": "agent-3234567890",
+      "name": "Ama Sekyi",
+      "email": "ama-sekyi@ajix-agent.local",
+      "phone": "+233 23 456 7890",
+      "schools": [
+        "UCC"
+      ],
+      "listings": 1,
+      "verified": true,
+      "status": "active",
+      "joinDate": "2026-04-20T21:44:11.874Z",
+      "avgRating": 4.5,
+      "lastActivityAt": "2026-04-26T01:40:14.962Z"
+    },
+    {
+      "id": "agent-3556789012",
+      "name": "Nana Osei",
+      "email": "nana-osei@ajix-agent.local",
+      "phone": "+233 55 678 9012",
+      "schools": [
+        "UPSA"
+      ],
+      "listings": 1,
+      "verified": true,
+      "status": "active",
+      "joinDate": "2026-04-21T21:44:11.874Z",
+      "avgRating": 4.9,
+      "lastActivityAt": "2026-04-26T00:41:51.235Z"
+    },
+    {
+      "id": "agent-3547890123",
+      "name": "Edem Agbeko",
+      "email": "edem-agbeko@ajix-agent.local",
+      "phone": "+233 54 789 0123",
+      "schools": [
+        "UHAS"
+      ],
+      "listings": 1,
+      "verified": true,
+      "status": "active",
+      "joinDate": "2026-04-23T21:44:11.874Z",
+      "avgRating": 4.4,
+      "lastActivityAt": "2026-04-26T00:41:40.559Z"
+    },
+    {
+      "id": "agent-3263456789",
+      "name": "Ibrahim Alhassan",
+      "email": "ibrahim-alhassan@ajix-agent.local",
+      "phone": "+233 26 345 6789",
+      "schools": [
+        "UDS"
+      ],
+      "listings": 1,
+      "verified": true,
+      "status": "active",
+      "joinDate": "2026-04-22T21:44:11.874Z",
+      "avgRating": 4.2,
+      "lastActivityAt": "2026-04-26T00:41:33.735Z"
+    },
+    {
+      "id": "agent-3245678901",
+      "name": "Kwame Asante",
+      "email": "kwame-asante@ajix-agent.local",
+      "phone": "+233 24 567 8901",
+      "schools": [
+        "KNUST"
+      ],
+      "listings": 1,
+      "verified": true,
+      "status": "active",
+      "joinDate": "2026-04-25T21:44:11.874Z",
+      "avgRating": 4.8,
+      "lastActivityAt": "2026-04-25T21:44:11.874Z"
+    }
+  ],
+  "schools": [
+    "UG Legon",
+    "KNUST",
+    "UDS",
+    "UHAS",
+    "UPSA",
+    "UCC",
+    "UEW",
+    "GIMPA"
+  ],
+  "activities": [
+    {
+      "id": "act-1780515626983-yp7sl",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T19:40:26.983Z"
+    },
+    {
+      "id": "act-1780515603798-07jzu",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T19:40:03.798Z"
+    },
+    {
+      "id": "act-1780513688586-zf855",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T19:08:08.586Z"
+    },
+    {
+      "id": "act-1780510942300-qb56p",
+      "type": "session",
+      "message": "Agent signed out",
+      "sub": "jkwams70@gmail.com",
+      "createdAt": "2026-06-03T18:22:22.300Z"
+    },
+    {
+      "id": "act-1780510932304-ssy4l",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T18:22:12.304Z"
+    },
+    {
+      "id": "act-1780510925955-qjb69",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T18:22:05.955Z"
+    },
+    {
+      "id": "act-1780510868087-599rr",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T18:21:08.087Z"
+    },
+    {
+      "id": "act-1780510780999-yvx0y",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T18:19:40.999Z"
+    },
+    {
+      "id": "act-1780510502479-a7bku",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T18:15:02.479Z"
+    },
+    {
+      "id": "act-1780510492846-wju9j",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T18:14:52.846Z"
+    },
+    {
+      "id": "act-1780510488788-76c8x",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T18:14:48.788Z"
+    },
+    {
+      "id": "act-1780510464057-d71ea",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T18:14:24.057Z"
+    },
+    {
+      "id": "act-1780510307542-v2pjv",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T18:11:47.542Z"
+    },
+    {
+      "id": "act-1780510294385-ooi14",
+      "type": "session",
+      "message": "Agent signed out",
+      "sub": "kwame@gmail.com",
+      "createdAt": "2026-06-03T18:11:34.385Z"
+    },
+    {
+      "id": "act-1780510291461-c1i92",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T18:11:31.461Z"
+    },
+    {
+      "id": "act-1780510263918-3i4i0",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T18:11:03.918Z"
+    },
+    {
+      "id": "act-1780510213872-8gfy3",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T18:10:13.872Z"
+    },
+    {
+      "id": "act-1780510028844-m4bgw",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T18:07:08.844Z"
+    },
+    {
+      "id": "act-1780509596522-f4sl0",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:59:56.522Z"
+    },
+    {
+      "id": "act-1780509587005-780ol",
+      "type": "session",
+      "message": "Agent signed out",
+      "sub": "kwame@gmail.com",
+      "createdAt": "2026-06-03T17:59:47.005Z"
+    },
+    {
+      "id": "act-1780509159326-24ul7",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T17:52:39.326Z"
+    },
+    {
+      "id": "act-1780509149704-itxnc",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:52:29.704Z"
+    },
+    {
+      "id": "act-1780509129121-va5ip",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T17:52:09.121Z"
+    },
+    {
+      "id": "act-1780509124890-cq254",
+      "type": "session",
+      "message": "Agent signed out",
+      "sub": "jkwams70@gmail.com",
+      "createdAt": "2026-06-03T17:52:04.890Z"
+    },
+    {
+      "id": "act-1780509121757-cw6nh",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:52:01.757Z"
+    },
+    {
+      "id": "act-1780509098664-ts06r",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T17:51:38.664Z"
+    },
+    {
+      "id": "act-1780509097016-9wvit",
+      "type": "session",
+      "message": "Agent signed out",
+      "sub": "jkwams70@gmail.com",
+      "createdAt": "2026-06-03T17:51:37.016Z"
+    },
+    {
+      "id": "act-1780509089242-vhu67",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:51:29.242Z"
+    },
+    {
+      "id": "act-1780509063836-wtk4y",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:51:03.836Z"
+    },
+    {
+      "id": "act-1780509016956-8kjk1",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T17:50:16.956Z"
+    },
+    {
+      "id": "act-1780509014045-ik6ef",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T17:50:14.045Z"
+    },
+    {
+      "id": "act-1780509012881-lmchn",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T17:50:12.881Z"
+    },
+    {
+      "id": "act-1780508982239-ndlax",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T17:49:42.240Z"
+    },
+    {
+      "id": "act-1780508980059-l2mlj",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T17:49:40.059Z"
+    },
+    {
+      "id": "act-1780508821165-yvpos",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:47:01.165Z"
+    },
+    {
+      "id": "act-1780508819831-b0z9s",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:46:59.831Z"
+    },
+    {
+      "id": "act-1780508817807-r2gmp",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:46:57.807Z"
+    },
+    {
+      "id": "act-1780508816323-69vuh",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:46:56.323Z"
+    },
+    {
+      "id": "act-1780508809868-kodbg",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:46:49.868Z"
+    },
+    {
+      "id": "act-1780508805721-6y9ez",
+      "type": "session",
+      "message": "Agent signed out",
+      "sub": "jkwams70@gmail.com",
+      "createdAt": "2026-06-03T17:46:45.721Z"
+    },
+    {
+      "id": "act-1780508766656-c1spc",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:46:06.657Z"
+    },
+    {
+      "id": "act-1780508758418-vy7z0",
+      "type": "session",
+      "message": "Agent signed out",
+      "sub": "jkwams70@gmail.com",
+      "createdAt": "2026-06-03T17:45:58.418Z"
+    },
+    {
+      "id": "act-1780508593022-k9kj5",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:43:13.022Z"
+    },
+    {
+      "id": "act-1780508545035-2sg1s",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:42:25.035Z"
+    },
+    {
+      "id": "act-1780508537570-9krdm",
+      "type": "session",
+      "message": "Agent signed out",
+      "sub": "kwame@gmail.com",
+      "createdAt": "2026-06-03T17:42:17.570Z"
+    },
+    {
+      "id": "act-1780508523944-laz20",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T17:42:03.944Z"
+    },
+    {
+      "id": "act-1780508518854-8lk6u",
+      "type": "session",
+      "message": "Agent signed out",
+      "sub": "kwame@gmail.com",
+      "createdAt": "2026-06-03T17:41:58.854Z"
+    },
+    {
+      "id": "act-1780508341725-5jge4",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T17:39:01.725Z"
+    },
+    {
+      "id": "act-1780508325238-whog0",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:38:45.238Z"
+    },
+    {
+      "id": "act-1780508322705-6l3yw",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:38:42.705Z"
+    },
+    {
+      "id": "act-1780508306257-led36",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:38:26.257Z"
+    },
+    {
+      "id": "act-1780508301754-7xtp4",
+      "type": "session",
+      "message": "Agent signed out",
+      "sub": "kwame@gmail.com",
+      "createdAt": "2026-06-03T17:38:21.754Z"
+    },
+    {
+      "id": "act-1780508284850-1jpk0",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T17:38:04.850Z"
+    },
+    {
+      "id": "act-1780508273052-tax2e",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T17:37:53.052Z"
+    },
+    {
+      "id": "act-1780508212630-1r508",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:36:52.630Z"
+    },
+    {
+      "id": "act-1780508205776-76q1e",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:36:45.777Z"
+    },
+    {
+      "id": "act-1780508032292-b6um6",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:33:52.292Z"
+    },
+    {
+      "id": "act-1780508030920-517jw",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:33:50.920Z"
+    },
+    {
+      "id": "act-1780508025908-yllxy",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:33:45.908Z"
+    },
+    {
+      "id": "act-1780507917356-884v2",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:31:57.356Z"
+    },
+    {
+      "id": "act-1780507910420-u933q",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T17:31:50.420Z"
+    },
+    {
+      "id": "act-1780507900058-2dk3t",
+      "type": "session",
+      "message": "Agent signed out",
+      "sub": "kwame@gmail.com",
+      "createdAt": "2026-06-03T17:31:40.059Z"
+    },
+    {
+      "id": "act-1780505763142-ejmdu",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T16:56:03.142Z"
+    },
+    {
+      "id": "act-1780505752959-oo4ym",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T16:55:52.959Z"
+    },
+    {
+      "id": "act-1780505479579-xbyq5",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T16:51:19.579Z"
+    },
+    {
+      "id": "act-1780505477098-ozvtq",
+      "type": "session",
+      "message": "Agent signed out",
+      "sub": "kwame@gmail.com",
+      "createdAt": "2026-06-03T16:51:17.098Z"
+    },
+    {
+      "id": "act-1780505463802-u3f14",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T16:51:03.802Z"
+    },
+    {
+      "id": "act-1780505431333-9oz9o",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T16:50:31.333Z"
+    },
+    {
+      "id": "act-1780505383257-p8ci0",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T16:49:43.257Z"
+    },
+    {
+      "id": "act-1780505360591-muunt",
+      "type": "session",
+      "message": "Agent signed out",
+      "sub": "kwame@gmail.com",
+      "createdAt": "2026-06-03T16:49:20.591Z"
+    },
+    {
+      "id": "act-1780505333636-hxvid",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "kwame (kwame@gmail.com)",
+      "createdAt": "2026-06-03T16:48:53.636Z"
+    },
+    {
+      "id": "act-1780504609926-ehq04",
+      "type": "approval",
+      "message": "ROYAL HOSTEL approved",
+      "sub": "School: KNUST",
+      "createdAt": "2026-06-03T16:36:49.926Z"
+    },
+    {
+      "id": "act-1780504435729-tlhnr",
+      "type": "agent-update",
+      "message": "Jkwams verified",
+      "sub": "Agent status updated",
+      "createdAt": "2026-06-03T16:33:55.729Z"
+    },
+    {
+      "id": "act-1780504325751-mq7tu",
+      "type": "new-agent",
+      "message": "New agent submitted listing: Jkwams",
+      "sub": "KNUST",
+      "createdAt": "2026-06-03T16:32:05.751Z"
+    },
+    {
+      "id": "act-1780504325751-19evd",
+      "type": "new-listing",
+      "message": "New listing submitted: ROYAL HOSTEL",
+      "sub": "Agent: Jkwams",
+      "createdAt": "2026-06-03T16:32:05.751Z"
+    },
+    {
+      "id": "act-1780503488081-2b0s5",
+      "type": "session",
+      "message": "Agent signed in",
+      "sub": "John Etor (jkwams70@gmail.com)",
+      "createdAt": "2026-06-03T16:18:08.081Z"
+    },
+    {
+      "id": "act-1777738586321-szwhy",
+      "type": "approval",
+      "message": "Citadel Hostel approved",
+      "sub": "School: UDS",
+      "createdAt": "2026-05-02T16:16:26.321Z"
+    },
+    {
+      "id": "act-1777738519618-vtean",
+      "type": "halt",
+      "message": "Citadel Hostel halted",
+      "sub": "Unverified or misleading details",
+      "createdAt": "2026-05-02T16:15:19.618Z"
+    },
+    {
+      "id": "act-1777701969575-xwb2t",
+      "type": "session",
+      "message": "Admin replied to support thread",
+      "sub": "sup_1777701523205_1lunz6",
+      "createdAt": "2026-05-02T06:06:09.575Z"
+    },
+    {
+      "id": "act-1777689618826-o3uke",
+      "type": "booking",
+      "message": "Booking cancelled/released for Citadel Hostel",
+      "sub": "Seth | Double Room, Single Room (2 rooms)",
+      "createdAt": "2026-05-02T02:40:18.826Z"
+    },
+    {
+      "id": "act-1777689596360-79ons",
+      "type": "booking",
+      "message": "Booking accepted for Citadel Hostel",
+      "sub": "Seth | Double Room, Single Room (2 rooms)",
+      "createdAt": "2026-05-02T02:39:56.360Z"
+    },
+    {
+      "id": "act-1777689585450-pt03o",
+      "type": "booking",
+      "message": "Booking rejected for Citadel Hostel",
+      "sub": "seth | Single Room",
+      "createdAt": "2026-05-02T02:39:45.450Z"
+    },
+    {
+      "id": "act-1777689328331-a4ni3",
+      "type": "booking",
+      "message": "New booking request for Citadel Hostel",
+      "sub": "Seth requested Double Room, Single Room (2 rooms)",
+      "createdAt": "2026-05-02T02:35:28.331Z"
+    },
+    {
+      "id": "act-1777688813810-15nu9",
+      "type": "booking",
+      "message": "New booking request for Citadel Hostel",
+      "sub": "seth requested Single Room (1 room)",
+      "createdAt": "2026-05-02T02:26:53.810Z"
+    },
+    {
+      "id": "act-1777684251660-aupqt",
+      "type": "agent-update",
+      "message": "Kwams Agency deleted GUSS- School Hostel",
+      "sub": "Listing removed by agent",
+      "createdAt": "2026-05-02T01:10:51.660Z"
+    },
+    {
+      "id": "act-1777684184996-w2ql6",
+      "type": "approval",
+      "message": "Citadel Hostel approved",
+      "sub": "School: UDS",
+      "createdAt": "2026-05-02T01:09:44.996Z"
+    },
+    {
+      "id": "act-1777677276191-mptxn",
+      "type": "flag",
+      "message": "Citadel Hostel halted",
+      "sub": "Incorrect pricing or room information",
+      "createdAt": "2026-05-01T23:14:36.191Z"
+    },
+    {
+      "id": "act-1777676000762-fcpqh",
+      "type": "flag",
+      "message": "Unity Halls Legon halted",
+      "sub": "Hidden from homepage until restored",
+      "createdAt": "2026-05-01T22:53:20.762Z"
+    },
+    {
+      "id": "act-1777675979246-aamow",
+      "type": "flag",
+      "message": "Unity Halls Legon halted",
+      "sub": "Hidden from homepage until restored",
+      "createdAt": "2026-05-01T22:52:59.246Z"
+    },
+    {
+      "id": "act-1777675972213-y2nwf",
+      "type": "flag",
+      "message": "Unity Halls Legon halted",
+      "sub": "Hidden from homepage until restored",
+      "createdAt": "2026-05-01T22:52:52.213Z"
+    },
+    {
+      "id": "act-1777675004808-ia03i",
+      "type": "flag",
+      "message": "Unity Halls Legon flagged",
+      "sub": "Needs moderation review",
+      "createdAt": "2026-05-01T22:36:44.808Z"
+    },
+    {
+      "id": "act-1777674347839-or2y9",
+      "type": "agent-update",
+      "message": "Kwams Agency updated Citadel Hostel",
+      "sub": "Listing details updated",
+      "createdAt": "2026-05-01T22:25:47.839Z"
+    },
+    {
+      "id": "act-1777674301857-lvz1q",
+      "type": "agent-update",
+      "message": "Kwams Agency updated Citadel Hostel",
+      "sub": "Listing details updated",
+      "createdAt": "2026-05-01T22:25:01.857Z"
+    },
+    {
+      "id": "act-1777665848490-ibxf8",
+      "type": "approval",
+      "message": "GUSS- School Hostel approved",
+      "sub": "School: UDS",
+      "createdAt": "2026-05-01T20:04:08.490Z"
+    },
+    {
+      "id": "act-1777240029356-uvbn9",
+      "type": "new-listing",
+      "message": "New listing submitted: GUSS- School Hostel",
+      "sub": "Agent: Kwams Agency",
+      "createdAt": "2026-04-26T21:47:09.356Z"
+    },
+    {
+      "id": "act-1777167614962-9c2ed",
+      "type": "flag",
+      "message": "Coastal Breeze Halls flagged",
+      "sub": "Needs moderation review",
+      "createdAt": "2026-04-26T01:40:14.962Z"
+    },
+    {
+      "id": "act-1777167612307-98lqd",
+      "type": "flag",
+      "message": "Coastal Breeze Halls unflagged",
+      "sub": "Flag resolved",
+      "createdAt": "2026-04-26T01:40:12.307Z"
+    },
+    {
+      "id": "act-1777167606928-oivso",
+      "type": "flag",
+      "message": "Coastal Breeze Halls flagged",
+      "sub": "Needs moderation review",
+      "createdAt": "2026-04-26T01:40:06.928Z"
+    },
+    {
+      "id": "act-1777164145393-1uzvz",
+      "type": "agent-update",
+      "message": "Abena Mensah marked as active",
+      "sub": "Agent moderation update",
+      "createdAt": "2026-04-26T00:42:25.393Z"
+    },
+    {
+      "id": "act-1777164137207-hoay4",
+      "type": "agent-update",
+      "message": "Abena Mensah marked as suspended",
+      "sub": "Agent moderation update",
+      "createdAt": "2026-04-26T00:42:17.207Z"
+    },
+    {
+      "id": "act-1777164129631-8j7cr",
+      "type": "agent-update",
+      "message": "Ibrahim Alhassan marked as active",
+      "sub": "Agent moderation update",
+      "createdAt": "2026-04-26T00:42:09.631Z"
+    },
+    {
+      "id": "act-1777164127397-bw61p",
+      "type": "agent-update",
+      "message": "Nana Osei marked as active",
+      "sub": "Agent moderation update",
+      "createdAt": "2026-04-26T00:42:07.397Z"
+    },
+    {
+      "id": "act-1777164111235-xtogo",
+      "type": "agent-update",
+      "message": "Nana Osei marked as suspended",
+      "sub": "Agent moderation update",
+      "createdAt": "2026-04-26T00:41:51.235Z"
+    },
+    {
+      "id": "act-1777164100559-idss4",
+      "type": "agent-update",
+      "message": "Edem Agbeko verified",
+      "sub": "Agent status updated",
+      "createdAt": "2026-04-26T00:41:40.559Z"
+    },
+    {
+      "id": "act-1777164093735-o1h75",
+      "type": "agent-update",
+      "message": "Ibrahim Alhassan marked as suspended",
+      "sub": "Agent moderation update",
+      "createdAt": "2026-04-26T00:41:33.735Z"
+    },
+    {
+      "id": "act-1777163709771-xnvzc",
+      "type": "agent-update",
+      "message": "Kwams Agency verified",
+      "sub": "Agent status updated",
+      "createdAt": "2026-04-26T00:35:09.771Z"
+    },
+    {
+      "id": "act-1777163655243-1la5n",
+      "type": "approval",
+      "message": "Citadel Hostel approved",
+      "sub": "School: UDS, Tamale",
+      "createdAt": "2026-04-26T00:34:15.243Z"
+    },
+    {
+      "id": "act-1777163548504-j9zdd",
+      "type": "approval",
+      "message": "GUSS- School Hostel approved",
+      "sub": "School: UDS, Tamale",
+      "createdAt": "2026-04-26T00:32:28.504Z"
+    },
+    {
+      "id": "act-1777163312001-m7mfl",
+      "type": "new-listing",
+      "message": "New listing submitted: Citadel Hostel",
+      "sub": "Agent: Kwams Agency",
+      "createdAt": "2026-04-26T00:28:32.001Z"
+    },
+    {
+      "id": "act-1777154880982-wsf1d",
+      "type": "new-agent",
+      "message": "New agent submitted listing: Kwams Agency",
+      "sub": "UDS, Tamale",
+      "createdAt": "2026-04-25T22:08:00.982Z"
+    },
+    {
+      "id": "act-1777154880981-tg2p1",
+      "type": "new-listing",
+      "message": "New listing submitted: GUSS- School Hostel",
+      "sub": "Agent: Kwams Agency",
+      "createdAt": "2026-04-25T22:08:00.981Z"
+    },
+    {
+      "id": "act-1777153451874-kzb9j",
+      "type": "approval",
+      "message": "Initial catalog loaded",
+      "sub": "6 listings available",
+      "createdAt": "2026-04-25T21:44:11.874Z"
+    }
+  ],
+  "updatedAt": "2026-06-03T19:54:03.142Z",
+  "bookings": [
+    {
+      "id": "bk-1777689328331-4hlv",
+      "listingId": "lst-1777163312000",
+      "listingName": "Citadel Hostel",
+      "agentId": "agent-0543270100",
+      "agentEmail": "kwame@gmail.com",
+      "roomType": "Double Room, Single Room",
+      "roomSelections": [
+        {
+          "roomId": "room-001",
+          "roomType": "Double Room",
+          "quantity": 1,
+          "unitPrice": 2500,
+          "period": "per academic year",
+          "subtotal": 2500
+        },
+        {
+          "roomId": "room-002",
+          "roomType": "Single Room",
+          "quantity": 1,
+          "unitPrice": 3000,
+          "period": "per academic year",
+          "subtotal": 3000
+        }
+      ],
+      "requestedRooms": 2,
+      "totalAmount": 5500,
+      "studentName": "Seth",
+      "studentPhone": "1234567",
+      "note": "",
+      "status": "cancelled",
+      "createdAt": "2026-05-02T02:35:28.331Z",
+      "updatedAt": "2026-05-02T02:40:18.826Z",
+      "respondedAt": "2026-05-02T02:40:18.826Z"
+    },
+    {
+      "id": "bk-1777688813809-g4u7",
+      "listingId": "lst-1777163312000",
+      "listingName": "Citadel Hostel",
+      "agentId": "agent-0543270100",
+      "agentEmail": "kwame@gmail.com",
+      "roomType": "Single Room",
+      "roomSelections": [
+        {
+          "roomId": "any-room",
+          "roomType": "Single Room",
+          "quantity": 1,
+          "unitPrice": null,
+          "period": "per academic year",
+          "subtotal": null
+        }
+      ],
+      "requestedRooms": 1,
+      "totalAmount": null,
+      "studentName": "seth",
+      "studentPhone": "12345678",
+      "note": "single room",
+      "status": "rejected",
+      "createdAt": "2026-05-02T02:26:53.809Z",
+      "updatedAt": "2026-05-02T02:39:45.450Z",
+      "respondedAt": "2026-05-02T02:39:45.450Z"
+    }
+  ]
+}

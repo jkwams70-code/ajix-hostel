@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "threads": [
+    {
+      "id": "sup_1777701610694_tkieij",
+      "ownerRole": "student",
+      "ownerKey": "kofi@gmail.com",
+      "ownerName": "Will",
+      "subject": "fine",
+      "status": "open",
+      "messages": [
+        {
+          "id": "msg_1777701610694_247ls",
+          "senderRole": "student",
+          "senderName": "Will",
+          "senderKey": "kofi@gmail.com",
+          "content": "i like this",
+          "createdAt": "2026-05-02T06:00:10.694Z"
+        }
+      ],
+      "createdAt": "2026-05-02T06:00:10.694Z",
+      "updatedAt": "2026-05-02T06:00:10.694Z"
+    },
+    {
+      "id": "sup_1777701523205_1lunz6",
+      "ownerRole": "student",
+      "ownerKey": "kofi@gmail.com",
+      "ownerName": "Will",
+      "subject": "oaky",
+      "status": "open",
+      "messages": [
+        {
+          "id": "msg_1777701523205_xi1yv",
+          "senderRole": "student",
+          "senderName": "Will",
+          "senderKey": "kofi@gmail.com",
+          "content": "this is nice",
+          "createdAt": "2026-05-02T05:58:43.204Z"
+        },
+        {
+          "id": "msg_1777701969503_h8wd1",
+          "senderRole": "admin",
+          "senderName": "AJIX Admin",
+          "senderKey": "admin",
+          "content": "thanks for trusting us",
+          "createdAt": "2026-05-02T06:06:09.503Z"
+        }
+      ],
+      "createdAt": "2026-05-02T05:58:43.204Z",
+      "updatedAt": "2026-05-02T06:06:09.503Z"
+    },
+    {
+      "id": "sup_1777700810052_l5p6ne",
+      "ownerRole": "student",
+      "ownerKey": "kofi@gmail.com",
+      "ownerName": "Will",
+      "subject": "compliment",
+      "status": "open",
+      "messages": [
+        {
+          "id": "msg_1777700810052_fen8a",
+          "senderRole": "student",
+          "senderName": "Will",
+          "senderKey": "kofi@gmail.com",
+          "content": "good app",
+          "createdAt": "2026-05-02T05:46:50.052Z"
+        }
+      ],
+      "createdAt": "2026-05-02T05:46:50.052Z",
+      "updatedAt": "2026-05-02T05:46:50.052Z"
+    }
+  ],
+  "updatedAt": "2026-05-02T06:06:09.503Z"
+}
