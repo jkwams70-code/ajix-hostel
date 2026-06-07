@@ -4,13 +4,16 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import AppImage from '@/components/ui/AppImage';
+import StudentSubscriptionPlans from '@/components/StudentSubscriptionPlans';
 import { distributeAvailabilityByRoomType, getRoomAvailability } from '@/lib/roomAvailability';
 import {
   getStudentSessionAccount,
   type StudentAuthAccount,
 } from '@/lib/studentAuthClient';
+
 import {
   ArrowRight,
+  ChevronDown,
   BadgeCheck,
   BedDouble,
   ChevronLeft,
@@ -22,9 +25,11 @@ import {
   MessageCircle,
   MessageSquare,
   Phone,
+  Search,
   Shield,
   Star,
   ThumbsUp,
+  SlidersHorizontal,
   Wifi,
   Wind,
   X,
@@ -35,7 +40,7 @@ const ALL_SCHOOLS_FILTER = 'All';
 const SEARCH_DEBOUNCE_MS = 300;
 const INITIAL_VISIBLE_HOSTELS = 6;
 const HOSTELS_BATCH_SIZE = 6;
-const HOSTELS_AUTO_REFRESH_MS = 10000;
+const HOSTELS_AUTO_REFRESH_MS = 60000;
 
 function formatContactNumber(value: string, fallback: string): string {
   const normalized = value.trim();
@@ -137,10 +142,14 @@ interface FeaturedHostelsProps {
   schoolFilter: string;
   schoolFilters: string[];
   searchQuery: string;
+  onSearchQueryChange: (query: string) => void;
   onSchoolFilterChange: (filter: string) => void;
+  onResetToAllSchools: () => void;
 }
 
 type HostelsViewMode = 'cards' | 'list';
+type HostelSortOption = 'recommended' | 'rating_desc' | 'price_asc' | 'price_desc' | 'rooms_desc' | 'name_asc';
+type HostelBillingCycle = 'Monthly' | 'Semester' | 'Yearly';
 type StudentBookingRecord = {
   id: string;
   listingName: string;
@@ -152,6 +161,18 @@ type StudentBookingRecord = {
   updatedAt: string;
 };
 
+type StudentSubscriptionSnapshot = {
+  isActive: boolean;
+  effectiveStatus: 'active' | 'due_soon' | 'expired' | 'inactive';
+  daysLeft: number | null;
+  status: 'active' | 'inactive';
+  source: 'default' | 'manual' | 'trial' | 'subscription';
+  planLabel: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  updatedAt: string | null;
+};
+
 type StudentAccessRequest = {
   id: string;
   viewerKey: string;
@@ -161,7 +182,7 @@ type StudentAccessRequest = {
   guestName?: string;
   guestPhone?: string;
   guestEmail?: string;
-  planId: 'guest_7day' | 'member_annual';
+  planId: 'member_7day' | 'member_30day' | 'member_356day';
   planLabel: string;
   durationDays: number;
   amount: number;
@@ -210,24 +231,18 @@ function getReviewClientKey(): string {
   return created;
 }
 
-function getStoredGuestAccessCode(): string {
+function requestStudentSignInModal() {
   if (typeof window === 'undefined') {
-    return '';
+    return;
   }
-  const value = window.localStorage.getItem('ajix_guest_access_code_v1');
-  return value?.trim().toLowerCase() || '';
+  window.dispatchEvent(new Event('ajix_force_open_student_panel'));
 }
 
-function saveGuestAccessCode(code: string) {
+function requestStudentSubscriptionModal() {
   if (typeof window === 'undefined') {
     return;
   }
-  const normalized = code.trim().toLowerCase();
-  if (!normalized) {
-    window.localStorage.removeItem('ajix_guest_access_code_v1');
-    return;
-  }
-  window.localStorage.setItem('ajix_guest_access_code_v1', normalized);
+  window.dispatchEvent(new Event('ajix_force_open_student_subscription'));
 }
 
 export default function FeaturedHostels({
@@ -235,7 +250,9 @@ export default function FeaturedHostels({
   schoolFilter,
   schoolFilters,
   searchQuery,
+  onSearchQueryChange,
   onSchoolFilterChange,
+  onResetToAllSchools,
 }: FeaturedHostelsProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -252,29 +269,25 @@ export default function FeaturedHostels({
   const [queryOpenedHostelId, setQueryOpenedHostelId] = useState<string | null>(null);
   const [selectedReviewsHostel, setSelectedReviewsHostel] = useState<HostelListing | null>(null);
   const [viewMode, setViewMode] = useState<HostelsViewMode>('cards');
+  const [sortBy, setSortBy] = useState<HostelSortOption>('recommended');
+  const [selectedAmenities, setSelectedAmenities] = useState<string[]>([]);
+  const [selectedRoomTypes, setSelectedRoomTypes] = useState<string[]>([]);
+  const [selectedBillingCycles, setSelectedBillingCycles] = useState<HostelBillingCycle[]>([]);
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [studentSession, setStudentSession] = useState<StudentAuthAccount | null>(null);
+  const [studentSubscriptionSnapshot, setStudentSubscriptionSnapshot] = useState<StudentSubscriptionSnapshot | null>(null);
   const [studentBookings, setStudentBookings] = useState<StudentBookingRecord[]>([]);
   const [unlockingHostelId, setUnlockingHostelId] = useState<string | null>(null);
   const [unlockMessageByHostel, setUnlockMessageByHostel] = useState<Record<string, string>>({});
-  const [unlockTargetHostelId, setUnlockTargetHostelId] = useState<string | null>(null);
-  const [accessPlanId, setAccessPlanId] = useState<'guest_7day' | 'member_annual'>('guest_7day');
-  const [accessSubmitting, setAccessSubmitting] = useState(false);
-  const [accessStatusLoading, setAccessStatusLoading] = useState(false);
-  const [accessFeedback, setAccessFeedback] = useState<string | null>(null);
-  const [accessRequests, setAccessRequests] = useState<StudentAccessRequest[]>([]);
-  const [accessUnlocks, setAccessUnlocks] = useState<StudentAccessUnlock[]>([]);
-  const [guestUnlockName, setGuestUnlockName] = useState('');
-  const [guestUnlockPhone, setGuestUnlockPhone] = useState('');
-  const [guestUnlockEmail, setGuestUnlockEmail] = useState('');
-  const [guestAccessCodeInput, setGuestAccessCodeInput] = useState('');
-  const [guestAccessCode, setGuestAccessCode] = useState('');
-  const [transactionRequestId, setTransactionRequestId] = useState<string | null>(null);
-  const [transactionIdDraft, setTransactionIdDraft] = useState('');
-  const [transactionProofDraft, setTransactionProofDraft] = useState('');
+  const [accessPromptHostel, setAccessPromptHostel] = useState<HostelListing | null>(null);
+  const [studentSubscriptionOpen, setStudentSubscriptionOpen] = useState(false);
+
   const suppressQueryDrivenOpenRef = useRef(false);
+  const hasLoadedHostelsRef = useRef(false);
 
   const openHostelIdFromQuery = searchParams.get('openHostel');
   const studentView = searchParams.get('studentView')?.trim() || '';
+  const hasActiveStudentSubscription = Boolean(studentSubscriptionSnapshot?.isActive);
 
   const syncOpenHostelQuery = (hostelId: string | null) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -288,9 +301,21 @@ export default function FeaturedHostels({
   };
 
   const openHostelDetails = (hostel: HostelListing) => {
+    if (hostel.contactLocked) {
+      setAccessPromptHostel(hostel);
+      return;
+    }
     setSelectedHostel(hostel);
     setQueryOpenedHostelId(hostel.id);
     syncOpenHostelQuery(hostel.id);
+  };
+
+  const openAccessPrompt = (hostel: HostelListing) => {
+    setAccessPromptHostel(hostel);
+  };
+
+  const closeAccessPrompt = () => {
+    setAccessPromptHostel(null);
   };
 
   const closeHostelDetails = () => {
@@ -384,6 +409,54 @@ export default function FeaturedHostels({
   }, [studentSession?.email]);
 
   useEffect(() => {
+    if (!studentSession) {
+      setStudentSubscriptionSnapshot(null);
+      return;
+    }
+
+    let active = true;
+    const loadStudentSubscription = async () => {
+      try {
+        const response = await fetch('/api/students/subscription', {
+          method: 'GET',
+          cache: 'no-store',
+        });
+        if (!response.ok) {
+          if (active) {
+            setStudentSubscriptionSnapshot(null);
+          }
+          return;
+        }
+        const payload = (await response.json()) as {
+          ok?: boolean;
+          data?: StudentSubscriptionSnapshot;
+        };
+        if (active && payload.ok && payload.data) {
+          setStudentSubscriptionSnapshot(payload.data);
+        }
+      } catch {
+        if (active) {
+          setStudentSubscriptionSnapshot(null);
+        }
+      }
+    };
+
+    void loadStudentSubscription();
+    const intervalId = window.setInterval(() => {
+      void loadStudentSubscription();
+    }, 20000);
+    const onFocus = () => {
+      void loadStudentSubscription();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [studentSession?.email]);
+
+  useEffect(() => {
     const timeoutId = window.setTimeout(() => {
       setDebouncedQuery(searchQuery.trim());
     }, SEARCH_DEBOUNCE_MS);
@@ -395,6 +468,9 @@ export default function FeaturedHostels({
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
       setRefreshToken((prev) => prev + 1);
     }, HOSTELS_AUTO_REFRESH_MS);
 
@@ -420,8 +496,11 @@ export default function FeaturedHostels({
     const controller = new AbortController();
 
     async function loadHostels() {
+      const isInitialLoad = !hasLoadedHostelsRef.current;
       try {
-        setLoading(true);
+        if (isInitialLoad) {
+          setLoading(true);
+        }
         setLoadError(null);
 
         const params = new URLSearchParams();
@@ -447,13 +526,16 @@ export default function FeaturedHostels({
         const payload = (await response.json()) as HostelsApiResponse;
         const nextHostels = Array.isArray(payload.data) ? payload.data : [];
         setHostels(nextHostels);
+        hasLoadedHostelsRef.current = true;
       } catch (error) {
         if ((error as Error)?.name === 'AbortError') {
           return;
         }
         setLoadError('Unable to load hostels right now.');
       } finally {
-        setLoading(false);
+        if (isInitialLoad) {
+          setLoading(false);
+        }
       }
     }
 
@@ -512,8 +594,12 @@ export default function FeaturedHostels({
       return;
     }
 
-    setSelectedHostel(matchedHostel);
     setQueryOpenedHostelId(openHostelIdFromQuery);
+    if (matchedHostel.contactLocked) {
+      setAccessPromptHostel(matchedHostel);
+      return;
+    }
+    setSelectedHostel(matchedHostel);
   }, [openHostelIdFromQuery, queryOpenedHostelId, hostels]);
 
   const filters = useMemo(() => {
@@ -526,11 +612,71 @@ export default function FeaturedHostels({
   }, [schoolFilter, schoolFilters]);
 
   const visibleHostels = useMemo(() => {
-    if (studentView === 'saved' && studentSession) {
-      return hostels.filter((hostel) => savedHostels.includes(hostel.id));
-    }
-    return hostels;
-  }, [hostels, savedHostels, studentSession, studentView]);
+    const baseHostels =
+      studentView === 'saved' && studentSession
+        ? hostels.filter((hostel) => savedHostels.includes(hostel.id))
+        : hostels;
+
+    const filtered = baseHostels.filter((hostel) => {
+      if (selectedAmenities.length > 0) {
+        const hasAllAmenities = selectedAmenities.every((amenity) =>
+          hostel.amenities.some((item) => item.toLowerCase() === amenity.toLowerCase())
+        );
+        if (!hasAllAmenities) {
+          return false;
+        }
+      }
+
+      if (selectedRoomTypes.length > 0) {
+        const hasSelectedRoomType = selectedRoomTypes.some((roomType) =>
+          hostel.roomTypes.some((item) => item.toLowerCase() === roomType.toLowerCase())
+        );
+        if (!hasSelectedRoomType) {
+          return false;
+        }
+      }
+
+      if (selectedBillingCycles.length > 0) {
+        const hasSelectedBillingCycle = selectedBillingCycles.some((cycle) =>
+          matchesBillingCycle(hostel, cycle)
+        );
+        if (!hasSelectedBillingCycle) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    const sorted = [...filtered].sort((left, right) => {
+      if (sortBy === 'price_asc' || sortBy === 'price_desc') {
+        const leftPrice = parseCurrencyAmount(left.price) ?? Number.POSITIVE_INFINITY;
+        const rightPrice = parseCurrencyAmount(right.price) ?? Number.POSITIVE_INFINITY;
+        return sortBy === 'price_asc' ? leftPrice - rightPrice : rightPrice - leftPrice;
+      }
+
+      if (sortBy === 'rooms_desc') {
+        return right.available - left.available;
+      }
+
+      if (sortBy === 'name_asc') {
+        return left.name.localeCompare(right.name);
+      }
+
+      return right.rating - left.rating || right.reviewCount - left.reviewCount;
+    });
+
+    return sorted;
+  }, [
+    hostels,
+    savedHostels,
+    studentSession,
+    studentView,
+    selectedAmenities,
+    selectedRoomTypes,
+    selectedBillingCycles,
+    sortBy,
+  ]);
 
   useEffect(() => {
     if (visibleHostels.length <= 0) {
@@ -572,229 +718,69 @@ export default function FeaturedHostels({
     }
   };
 
-  const latestAccessRequest = useMemo(
-    () =>
-      [...accessRequests].sort(
-        (a, b) =>
-          new Date(b.updatedAt || b.submittedAt).getTime() -
-          new Date(a.updatedAt || a.submittedAt).getTime()
-      )[0] || null,
-    [accessRequests]
-  );
-
-  const hasActiveGlobalUnlock = useMemo(() => {
-    const now = Date.now();
-    return accessUnlocks.some((unlock) => {
-      if (unlock.scope !== 'global') {
-        return false;
-      }
-      if (!unlock.endsAt) {
-        return true;
-      }
-      const endsMs = new Date(unlock.endsAt).getTime();
-      return Number.isFinite(endsMs) && endsMs > now;
-    });
-  }, [accessUnlocks]);
-
-  const loadStudentAccessStatus = async (clientKeyOverride?: string) => {
-    try {
-      setAccessStatusLoading(true);
-      const clientKey = clientKeyOverride || guestAccessCode || getReviewClientKey();
-      const response = await fetch(
-        `/api/students/access?clientKey=${encodeURIComponent(clientKey)}`,
-        { cache: 'no-store' }
-      );
-      const payload = (await response.json().catch(() => null)) as
-        | {
-            ok?: boolean;
-            data?: { requests?: StudentAccessRequest[]; unlocks?: StudentAccessUnlock[] };
-          }
-        | null;
-      if (!response.ok || !payload?.ok) {
-        return;
-      }
-      const requests = Array.isArray(payload.data?.requests) ? payload.data.requests : [];
-      const unlocks = Array.isArray(payload.data?.unlocks) ? payload.data.unlocks : [];
-      setAccessRequests(requests);
-      setAccessUnlocks(unlocks);
-      const newestCode = requests.find((request) => request.accessCode)?.accessCode;
-      if (newestCode) {
-        saveGuestAccessCode(newestCode);
-        setGuestAccessCode(newestCode);
-        setGuestAccessCodeInput(newestCode);
-      }
-    } finally {
-      setAccessStatusLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    const storedCode = getStoredGuestAccessCode();
-    if (storedCode) {
-      setGuestAccessCode(storedCode);
-      setGuestAccessCodeInput(storedCode);
-    }
-    void loadStudentAccessStatus(storedCode || undefined);
-  }, [studentSession?.email]);
 
   const canLoadMore = visibleCount < visibleHostels.length;
   const hasExpandedCards = visibleCount > INITIAL_VISIBLE_HOSTELS;
-  const handleUnlockContact = async (hostelId: string) => {
-    setUnlockTargetHostelId(hostelId);
-    setUnlockMessageByHostel((previous) => ({
-      ...previous,
-      [hostelId]: '',
-    }));
-    setAccessFeedback(null);
-    await loadStudentAccessStatus();
-  };
 
-  const handleSubmitAccessRequest = async () => {
-    if (!unlockTargetHostelId) {
-      return;
-    }
-    if (!studentSession && !guestUnlockPhone.trim()) {
-      setAccessFeedback('Enter your phone number so we can track your request.');
-      return;
-    }
-    setAccessSubmitting(true);
-    try {
-      const selectedPlan =
-        accessPlanId === 'guest_7day'
-          ? { planLabel: 'Guest Access (7 Days)', amount: 20, durationDays: 7 }
-          : { planLabel: 'Member Annual', amount: 100, durationDays: 365 };
-      const response = await fetch('/api/students/access', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'request',
-          planId: accessPlanId,
-          planLabel: selectedPlan.planLabel,
-          amount: selectedPlan.amount,
-          durationDays: selectedPlan.durationDays,
-          clientKey: guestAccessCode || getReviewClientKey(),
-          guestName: studentSession ? undefined : guestUnlockName.trim(),
-          guestPhone: studentSession ? undefined : guestUnlockPhone.trim(),
-          guestEmail: studentSession ? undefined : guestUnlockEmail.trim(),
-        }),
-      });
-      const payload = (await response.json().catch(() => null)) as
-        | { ok?: boolean; error?: string; data?: { request?: StudentAccessRequest } }
-        | null;
-      if (!response.ok || !payload?.ok) {
-        setAccessFeedback(payload?.error || 'Unable to submit unlock request right now.');
-        return;
-      }
-      const returnedRequest = payload.data?.request;
-      if (returnedRequest?.accessCode) {
-        saveGuestAccessCode(returnedRequest.accessCode);
-        setGuestAccessCode(returnedRequest.accessCode);
-        setGuestAccessCodeInput(returnedRequest.accessCode);
-      }
-      setAccessFeedback('Request sent successfully. You will receive a response shortly.');
-      await loadStudentAccessStatus(returnedRequest?.accessCode || guestAccessCode || undefined);
-    } catch {
-      setAccessFeedback('Unable to submit unlock request right now.');
-    } finally {
-      setAccessSubmitting(false);
-    }
-  };
 
-  
 
-  const transactionProofInputRef = React.useRef<HTMLInputElement | null>(null);
-
-  const handleTransactionProofFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const selectedFile = event.target.files?.[0];
-    if (!selectedFile) {
-      return;
-    }
-    if (!selectedFile.type.startsWith('image/')) {
-      setAccessFeedback('Selected file is not an image.');
-      return;
-    }
-    if (selectedFile.size > 6 * 1024 * 1024) {
-      setAccessFeedback('Screenshot is too large. Use an image smaller than 6MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setTransactionProofDraft(typeof reader.result === 'string' ? reader.result : '');
-      setAccessFeedback(null);
-    };
-    reader.readAsDataURL(selectedFile);
-  };
-
-    const clearTransactionProof = () => {
-      setTransactionProofDraft('');
-      setAccessFeedback(null);
-      if (transactionProofInputRef.current) {
-        transactionProofInputRef.current.value = '';
-      }
-    };
-
-  const handleSubmitTransaction = async () => {
-    if (!transactionRequestId || !transactionIdDraft.trim() || !transactionProofDraft.trim()) {
-      setAccessFeedback('Enter transaction ID and paste screenshot before confirming.');
-      return;
-    }
-    setAccessSubmitting(true);
-    try {
-      const uploadedProof = transactionProofDraft;
-      const response = await fetch('/api/students/access', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'submitTransaction',
-          requestId: transactionRequestId,
-          transactionId: transactionIdDraft.trim(),
-          proofImageUrl: uploadedProof,
-          clientKey: getReviewClientKey(),
-        }),
-      });
-      const payload = (await response.json().catch(() => null)) as
-        | { ok?: boolean; error?: string }
-        | null;
-      if (!response.ok || !payload?.ok) {
-        setAccessFeedback(payload?.error || 'Unable to send transaction details.');
-        return;
-      }
-      setAccessFeedback('Your transaction details have been sent successfully.');
-      setTransactionRequestId(null);
-      setTransactionIdDraft('');
-      setTransactionProofDraft('');
-      await loadStudentAccessStatus();
-    } catch {
-      setAccessFeedback('Unable to send transaction details.');
-    } finally {
-      setAccessSubmitting(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!hasActiveGlobalUnlock || !unlockTargetHostelId) {
-      return;
-    }
-    setUnlockMessageByHostel((previous) => ({
-      ...previous,
-      [unlockTargetHostelId]: 'Full content unlocked successfully.',
-    }));
-    setUnlockTargetHostelId(null);
-    setRefreshToken((prev) => prev + 1);
-  }, [hasActiveGlobalUnlock, unlockTargetHostelId]);
-
-  const closeUnlockModal = () => {
-    setUnlockTargetHostelId(null);
-    setAccessFeedback(null);
-    setTransactionRequestId(null);
-    setTransactionIdDraft('');
-    setTransactionProofDraft('');
-  };
   const handleLoadMore = () => {
     setVisibleCount((previous) => Math.min(previous + HOSTELS_BATCH_SIZE, visibleHostels.length));
   };
+
   const handleCollapseCards = () => {
     setVisibleCount(Math.min(INITIAL_VISIBLE_HOSTELS, visibleHostels.length));
+  };
+
+  const toggleAmenity = (amenity: string) => {
+    setSelectedAmenities((current) =>
+      current.includes(amenity) ? current.filter((item) => item !== amenity) : [...current, amenity]
+    );
+  };
+
+  const toggleRoomType = (roomType: string) => {
+    setSelectedRoomTypes((current) =>
+      current.includes(roomType) ? current.filter((item) => item !== roomType) : [...current, roomType]
+    );
+  };
+
+  const toggleBillingCycle = (cycle: HostelBillingCycle) => {
+    setSelectedBillingCycles((current) =>
+      current.includes(cycle) ? current.filter((item) => item !== cycle) : [...current, cycle]
+    );
+  };
+
+  const matchesBillingCycle = (hostel: HostelListing, cycle: HostelBillingCycle) => {
+    const searchablePeriod = [
+      hostel.period,
+      ...(Array.isArray(hostel.roomDetails) ? hostel.roomDetails.map((room) => room.period || '') : []),
+    ]
+      .join(' ')
+      .toLowerCase();
+
+    if (cycle === 'Monthly') {
+      return searchablePeriod.includes('month');
+    }
+    if (cycle === 'Semester') {
+      return searchablePeriod.includes('semester') || searchablePeriod.includes('sem');
+    }
+    return (
+      searchablePeriod.includes('year') ||
+      searchablePeriod.includes('annual') ||
+      searchablePeriod.includes('yearly')
+    );
+  };
+
+  const resetFeaturedFilters = () => {
+    onSearchQueryChange('');
+    onResetToAllSchools();
+    setSortBy('recommended');
+    setSelectedAmenities([]);
+    setSelectedRoomTypes([]);
+    setSelectedBillingCycles([]);
+    setAdvancedFiltersOpen(false);
+    setViewMode('cards');
+    handleCollapseCards();
   };
 
   return (
@@ -815,7 +801,7 @@ export default function FeaturedHostels({
           <button
             type="button"
             onClick={() => {
-              onSchoolFilterChange(ALL_SCHOOLS_FILTER);
+              onResetToAllSchools();
               setViewMode('list');
             }}
             className="hidden sm:flex items-center gap-2 text-sm font-semibold text-violet-700 hover:text-violet-900 transition-colors flex-shrink-0"
@@ -824,30 +810,161 @@ export default function FeaturedHostels({
           </button>
         </div>
 
-        <div className="flex gap-2 overflow-x-auto pb-2 mb-8 scrollbar-hide">
-          {filters.map((filterName) => (
-            <button
-              type="button"
-              key={`filter-${filterName}`}
-              onClick={() => onSchoolFilterChange(filterName)}
-              className={`flex-shrink-0 px-4 py-2 rounded-full text-sm font-semibold transition-all duration-150 ${
-                schoolFilter === filterName
-                  ? 'gradient-primary text-white shadow-md'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {filterName}
-            </button>
-          ))}
+        <div className="mb-8 rounded-[28px] border border-slate-100 bg-white/90 p-4 sm:p-5 shadow-[0_20px_60px_rgba(15,23,42,0.08)] backdrop-blur">
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_auto] xl:items-center">
+            <label className="relative block">
+              <span className="sr-only">Search hostels or agents</span>
+              <Search
+                size={16}
+                className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => onSearchQueryChange(event.target.value)}
+                placeholder="Search hostels or agent names"
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-11 py-3.5 text-sm font-medium text-slate-900 shadow-sm outline-none transition-colors placeholder:text-slate-400 focus:border-violet-300 focus:bg-white focus:ring-4 focus:ring-violet-100"
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+              <div className="relative">
+                <SlidersHorizontal
+                  size={14}
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                />
+                <select
+                  value={sortBy}
+                  onChange={(event) => setSortBy(event.target.value as HostelSortOption)}
+                  className="appearance-none rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-9 text-sm font-semibold text-slate-700 shadow-sm outline-none hover:bg-white focus:border-violet-300 focus:bg-white focus:ring-4 focus:ring-violet-100"
+                >
+                  <option value="recommended">Top rated</option>
+                  <option value="rating_desc">Highest rating</option>
+                  <option value="price_asc">Lowest price</option>
+                  <option value="price_desc">Highest price</option>
+                  <option value="rooms_desc">Most rooms available</option>
+                  <option value="name_asc">Name A-Z</option>
+                </select>
+                <ChevronDown
+                  size={14}
+                  className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setAdvancedFiltersOpen((previous) => !previous)}
+                className={`rounded-xl border px-4 py-2.5 text-sm font-semibold transition-colors ${
+                  advancedFiltersOpen
+                    ? 'border-violet-200 bg-violet-50 text-violet-700'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-white'
+                }`}
+              >
+                {advancedFiltersOpen ? 'Hide filters' : 'More filters'}
+              </button>
+
+              <button
+                type="button"
+                onClick={resetFeaturedFilters}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {filters.map((filterName) => (
+              <button
+                type="button"
+                key={`filter-${filterName}`}
+                onClick={() => onSchoolFilterChange(filterName)}
+                className={`flex-shrink-0 rounded-full px-3.5 py-1.5 text-sm font-semibold transition-all duration-150 ${
+                  schoolFilter === filterName
+                    ? 'bg-violet-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {filterName}
+              </button>
+            ))}
+          </div>
+
+          {advancedFiltersOpen ? (
+            <div className="mt-4 rounded-2xl border border-slate-100 bg-slate-50/80 p-4">
+              <div className="mb-3 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+                <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-slate-500">
+                  Payment cycle
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(['Monthly', 'Semester', 'Yearly'] as HostelBillingCycle[]).map((cycle) => {
+                    const selected = selectedBillingCycles.includes(cycle);
+                    return (
+                      <button
+                        key={cycle}
+                        type="button"
+                        onClick={() => toggleBillingCycle(cycle)}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          selected
+                            ? 'border-violet-200 bg-violet-100 text-violet-700'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {cycle}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                {['WiFi', 'Generator', 'A/C', 'Security'].map((amenity) => {
+                  const selected = selectedAmenities.includes(amenity);
+                  return (
+                    <button
+                      key={amenity}
+                      type="button"
+                      onClick={() => toggleAmenity(amenity)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        selected
+                          ? 'border-violet-200 bg-violet-100 text-violet-700'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {amenity}
+                    </button>
+                  );
+                })}
+
+                {['Single', 'Double', 'Triple'].map((roomType) => {
+                  const selected = selectedRoomTypes.includes(roomType);
+                  return (
+                    <button
+                      key={roomType}
+                      type="button"
+                      onClick={() => toggleRoomType(roomType)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        selected
+                          ? 'border-violet-200 bg-violet-100 text-violet-700'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {roomType}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
         </div>
 
         {studentSession ? (
-          <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs text-slate-600">
-              Signed in as <span className="font-semibold text-slate-800">{studentSession.fullName}</span>.
+          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs text-slate-700">
+              Signed in as <span className="font-semibold text-slate-900">{studentSession.fullName}</span>.
               Saved: {savedHostels.length} | Bookings: {studentBookings.length}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Link
                 href="/homepage?studentView=saved#featured-hostels"
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
@@ -944,7 +1061,7 @@ export default function FeaturedHostels({
               </button>
               <button
                 type="button"
-                onClick={() => onSchoolFilterChange(ALL_SCHOOLS_FILTER)}
+                onClick={onResetToAllSchools}
                 className="px-5 py-2.5 text-sm font-semibold rounded-xl border border-slate-200 bg-white text-slate-700"
               >
                 Reset filters
@@ -975,7 +1092,7 @@ export default function FeaturedHostels({
             <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={() => onSchoolFilterChange(ALL_SCHOOLS_FILTER)}
+                onClick={onResetToAllSchools}
                 className="btn-primary px-5 py-2.5 text-sm"
               >
                 {studentView === 'saved' && studentSession ? 'Browse hostels' : 'Show all schools'}
@@ -1012,7 +1129,7 @@ export default function FeaturedHostels({
                 <button
                   type="button"
                   onClick={() => {
-                    onSchoolFilterChange(ALL_SCHOOLS_FILTER);
+                    onResetToAllSchools();
                     setViewMode('list');
                   }}
                   className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${
@@ -1034,11 +1151,12 @@ export default function FeaturedHostels({
                     hostel={hostel}
                     onViewDetails={() => openHostelDetails(hostel)}
                     onOpenReviews={() => setSelectedReviewsHostel(hostel)}
+                    onRequestAccess={() => openAccessPrompt(hostel)}
                     onContactToggle={() =>
                       setContactOpen(contactOpen === hostel.id ? null : hostel.id)
                     }
                     contactOpen={contactOpen === hostel.id}
-                    onUnlockContact={() => void handleUnlockContact(hostel.id)}
+                    onUnlockContact={() => {}}
                     unlocking={unlockingHostelId === hostel.id}
                     unlockMessage={unlockMessageByHostel[hostel.id] || ''}
                   />
@@ -1067,11 +1185,12 @@ export default function FeaturedHostels({
                       onSave={() => toggleSave(hostel.id)}
                       onViewDetails={() => openHostelDetails(hostel)}
                       onOpenReviews={() => setSelectedReviewsHostel(hostel)}
+                      onRequestAccess={() => openAccessPrompt(hostel)}
                       contactOpen={contactOpen === hostel.id}
                       onContactToggle={() =>
                         setContactOpen(contactOpen === hostel.id ? null : hostel.id)
                       }
-                      onUnlockContact={() => void handleUnlockContact(hostel.id)}
+                      onUnlockContact={() => {}}
                       unlocking={unlockingHostelId === hostel.id}
                       unlockMessage={unlockMessageByHostel[hostel.id] || ''}
                       imagePriority={index < 1}
@@ -1109,296 +1228,51 @@ export default function FeaturedHostels({
           hostel={selectedHostel}
           onClose={closeHostelDetails}
           studentSession={studentSession}
-          onUnlockContact={handleUnlockContact}
+          onUnlockContact={() => {}}
           unlockingHostelId={unlockingHostelId}
           unlockMessage={selectedHostel ? unlockMessageByHostel[selectedHostel.id] || '' : ''}
         />
+        {accessPromptHostel ? (
+          <AccessPromptModal
+            hostel={accessPromptHostel}
+            studentSession={studentSession}
+            hasActiveSubscription={hasActiveStudentSubscription}
+            onClose={closeAccessPrompt}
+            onSignIn={() => {
+              closeAccessPrompt();
+              requestStudentSignInModal();
+            }}
+            onSubscribe={() => {
+              closeAccessPrompt();
+              requestStudentSubscriptionModal();
+            }}
+            onContinue={() => {
+              if (!accessPromptHostel) {
+                return;
+              }
+              const nextHostel = accessPromptHostel;
+              closeAccessPrompt();
+              setSelectedHostel(nextHostel);
+              setQueryOpenedHostelId(nextHostel.id);
+              syncOpenHostelQuery(nextHostel.id);
+            }}
+          />
+        ) : null}
+        {studentSubscriptionOpen ? (
+          <div className="fixed inset-0 z-[75] flex items-center justify-center p-4">
+            <div
+              className="absolute inset-0 bg-black/45 backdrop-blur-sm"
+              onClick={() => setStudentSubscriptionOpen(false)}
+            />
+            <div className="relative z-10 w-full max-w-5xl h-full max-h-[calc(100vh-2rem)] rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col">
+              <StudentSubscriptionPlans onClose={() => setStudentSubscriptionOpen(false)} />
+            </div>
+          </div>
+        ) : null}
         <HostelReviewsModal
           hostel={selectedReviewsHostel}
           onClose={() => setSelectedReviewsHostel(null)}
         />
-        {unlockTargetHostelId ? (
-          <div
-            className="fixed inset-0 z-[79] bg-black/45 backdrop-blur-sm p-4 flex items-center justify-center"
-            onClick={closeUnlockModal}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Unlock full content"
-          >
-            <div
-              className="w-full max-w-2xl rounded-2xl border border-slate-100 bg-white shadow-2xl overflow-hidden"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-                <div>
-                  <h4 className="font-display text-lg font-black text-slate-900">Unlock Full Content</h4>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Reveal hostel name, agent name and full contact access.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={closeUnlockModal}
-                  className="text-xs font-semibold text-slate-500 hover:text-slate-700"
-                >
-                  Close
-                </button>
-              </div>
-              <div className="px-5 py-4 space-y-4 max-h-[76vh] overflow-y-auto">
-                {(!latestAccessRequest || latestAccessRequest.status === 'rejected') ? (
-                  <>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setAccessPlanId('guest_7day')}
-                        className={`rounded-xl border p-3 text-left ${
-                          accessPlanId === 'guest_7day'
-                            ? 'border-amber-300 bg-amber-50'
-                            : 'border-slate-200 bg-white hover:bg-slate-50'
-                        }`}
-                      >
-                        <p className="text-sm font-bold text-slate-900">Guest Access (7 Days)</p>
-                        <p className="text-xs text-slate-500 mt-0.5">GHS 20</p>
-                        <ul className="mt-2 space-y-1 text-xs text-slate-700">
-                          <li>Unlock all hostel names</li>
-                          <li>Unlock all agent names</li>
-                          <li>Unlock all agent contacts</li>
-                        </ul>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAccessPlanId('member_annual')}
-                        className={`rounded-xl border p-3 text-left ${
-                          accessPlanId === 'member_annual'
-                            ? 'border-violet-300 bg-violet-50'
-                            : 'border-slate-200 bg-white hover:bg-slate-50'
-                        }`}
-                      >
-                        <p className="text-sm font-bold text-slate-900">Member Annual</p>
-                        <p className="text-xs text-slate-500 mt-0.5">GHS 100</p>
-                        <ul className="mt-2 space-y-1 text-xs text-slate-700">
-                          <li>All Guest Access benefits</li>
-                          <li>Periodic agent rating updates</li>
-                          <li>Choice-hostel notifications</li>
-                          <li>Periodic promotion announcements</li>
-                        </ul>
-                        {!studentSession ? (
-                          <p className="mt-2 text-[11px] font-semibold text-violet-700">
-                            Nice choice: sign in as member to enjoy annual benefits better.
-                          </p>
-                        ) : null}
-                      </button>
-                    </div>
-
-                    {!studentSession ? (
-                      <>
-                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
-                          <p className="text-xs font-semibold text-slate-700">Guest details</p>
-                          <input
-                            value={guestUnlockName}
-                            onChange={(event) => setGuestUnlockName(event.target.value)}
-                            placeholder="Your name (optional)"
-                            className="input-field text-xs"
-                          />
-                          <input
-                            value={guestUnlockPhone}
-                            onChange={(event) => setGuestUnlockPhone(event.target.value)}
-                            placeholder="Phone number (required)"
-                            className="input-field text-xs"
-                          />
-                          <input
-                            value={guestUnlockEmail}
-                            onChange={(event) => setGuestUnlockEmail(event.target.value)}
-                            placeholder="Email (optional)"
-                            className="input-field text-xs"
-                          />
-                        </div>
-                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
-                          <p className="text-xs font-semibold text-slate-700">Existing guest access code</p>
-                          <input
-                            value={guestAccessCodeInput}
-                            onChange={(event) => setGuestAccessCodeInput(event.target.value)}
-                            placeholder="Enter access code from another device"
-                            className="input-field text-xs"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const normalized = guestAccessCodeInput.trim().toLowerCase();
-                              if (normalized) {
-                                saveGuestAccessCode(normalized);
-                                setGuestAccessCode(normalized);
-                                void loadStudentAccessStatus(normalized);
-                                setAccessFeedback('Guest code applied. Checking access status...');
-                              }
-                            }}
-                            className="inline-flex items-center justify-center px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
-                          >
-                            Use code
-                          </button>
-                        </div>
-                      </>
-                    ) : null}
-                  </>
-                ) : null}
-
-                {latestAccessRequest ? (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
-                    <p className="text-xs font-bold text-slate-700">Latest request status</p>
-                    <p className="text-xs text-slate-700">
-                      {latestAccessRequest.planLabel} | {latestAccessRequest.status}
-                    </p>
-                    {latestAccessRequest.status === 'accepted' ? (
-                      <div className="space-y-1">
-                        {latestAccessRequest.adminPaymentPhone ? (
-                          <p className="text-xs text-slate-600">
-                            Transfer number:{' '}
-                            <span className="font-semibold">{latestAccessRequest.adminPaymentPhone}</span>
-                          </p>
-                        ) : null}
-                        {latestAccessRequest.adminPaymentInstructions ? (
-                          <p className="text-xs text-slate-600">{latestAccessRequest.adminPaymentInstructions}</p>
-                        ) : null}
-                        <button
-                          type="button"
-                          onClick={() => setTransactionRequestId(latestAccessRequest.id)}
-                          className="inline-flex items-center px-3 py-1.5 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700"
-                        >
-                          Complete transaction
-                        </button>
-                      </div>
-                    ) : null}
-                    {latestAccessRequest.accessCode ? (
-                      <p className="text-xs text-slate-700">
-                        Guest access code:{' '}
-                        <span className="font-semibold">{latestAccessRequest.accessCode}</span>
-                        {latestAccessRequest.status !== 'activated' ? (
-                          <span className="text-slate-500"> (valid after activation)</span>
-                        ) : null}
-                      </p>
-                    ) : null}
-                    {latestAccessRequest.status === 'activated' ? (
-                      <p className="text-xs font-semibold text-emerald-700">
-                        Access activated. Full content is now unlocked.
-                      </p>
-                    ) : null}
-                    {latestAccessRequest.status === 'rejected' && latestAccessRequest.reviewNote ? (
-                      <p className="text-xs text-rose-700">Reason: {latestAccessRequest.reviewNote}</p>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void loadStudentAccessStatus()}
-                    className="px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    {accessStatusLoading ? 'Checking...' : 'Check status'}
-                  </button>
-                  {latestAccessRequest && latestAccessRequest.status !== 'rejected' ? (
-                    <div className="px-3 py-2 rounded-lg bg-slate-100 text-xs font-semibold text-slate-700">
-                      Request sent
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => void handleSubmitAccessRequest()}
-                      disabled={accessSubmitting}
-                      className="px-3 py-2 rounded-lg bg-amber-500 text-white text-xs font-semibold hover:bg-amber-600 disabled:opacity-60"
-                    >
-                      {accessSubmitting ? 'Sending...' : 'Request access'}
-                    </button>
-                  )}
-                </div>
-
-                {accessFeedback ? (
-                  <p className="text-xs text-slate-600">{accessFeedback}</p>
-                ) : null}
-              </div>
-            </div>
-          </div>
-        ) : null}
-        {transactionRequestId ? (
-          <div
-            className="fixed inset-0 z-[80] bg-black/45 backdrop-blur-sm p-4 flex items-center justify-center"
-            onClick={() => {
-              if (accessSubmitting) {
-                return;
-              }
-              setTransactionRequestId(null);
-            }}
-          >
-            <div
-              className="w-full max-w-md rounded-2xl border border-slate-100 bg-white shadow-2xl overflow-hidden"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <div className="px-4 py-3 border-b border-slate-100">
-                <h6 className="text-sm font-bold text-slate-900">Complete Transaction</h6>
-              </div>
-              <div className="px-4 py-4 space-y-2.5">
-                <input
-                  value={transactionIdDraft}
-                  onChange={(event) => setTransactionIdDraft(event.target.value)}
-                  placeholder="Transaction ID"
-                  className="input-field text-xs"
-                />
-                <div
-                  onClick={() => transactionProofInputRef.current?.click()}
-                  className="input-field text-xs mt-1 h-24 flex items-center justify-center text-slate-400 cursor-pointer"
-                >
-                  {transactionProofDraft ? (
-                    <div className="relative w-full h-24">
-                      <img
-                        src={transactionProofDraft}
-                        alt="Transaction proof"
-                        className="w-full h-24 object-cover rounded-lg border border-slate-200"
-                      />
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          clearTransactionProof();
-                        }}
-                        className="absolute top-1 right-1 w-7 h-7 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-600"
-                        aria-label="Remove image"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ) : (
-                    <span>Click to choose screenshot</span>
-                  )}
-                </div>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  ref={transactionProofInputRef}
-                  onChange={handleTransactionProofFileChange}
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setTransactionRequestId(null)}
-                    disabled={accessSubmitting}
-                    className="py-2 rounded-lg border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleSubmitTransaction()}
-                    disabled={accessSubmitting}
-                    className="py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700 disabled:opacity-60"
-                  >
-                    {accessSubmitting ? 'Sending...' : 'Confirm transaction'}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : null}
       </div>
     </section>
   );
@@ -1408,6 +1282,7 @@ function HostelListRow({
   hostel,
   onViewDetails,
   onOpenReviews,
+  onRequestAccess,
   onContactToggle,
   contactOpen,
   onUnlockContact,
@@ -1417,6 +1292,7 @@ function HostelListRow({
   hostel: HostelListing;
   onViewDetails: () => void;
   onOpenReviews: () => void;
+  onRequestAccess: () => void;
   onContactToggle: () => void;
   contactOpen: boolean;
   onUnlockContact: () => void;
@@ -1428,14 +1304,22 @@ function HostelListRow({
   const whatsappHref = toWhatsAppHref(whatsappNumber);
   const availability = getRoomAvailability(hostel.available, hostel.totalRooms);
 
+  const handleViewAction = () => {
+    if (hostel.contactLocked) {
+      onRequestAccess();
+      return;
+    }
+    onViewDetails();
+  };
+
   return (
     <article className="border-b last:border-b-0 border-slate-100 p-3 sm:p-4 hover:bg-slate-50/60 transition-colors">
       <div className="flex gap-3">
         <button
           type="button"
-          onClick={onViewDetails}
+          onClick={handleViewAction}
           className="relative w-20 h-16 sm:w-24 sm:h-16 rounded-lg overflow-hidden bg-slate-100 flex-shrink-0"
-          aria-label={`View ${hostel.name}`}
+          aria-label={hostel.contactLocked ? `Unlock ${hostel.name}` : `View ${hostel.name}`}
         >
           <AppImage
             src={hostel.image}
@@ -1449,7 +1333,7 @@ function HostelListRow({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={onViewDetails}
+              onClick={handleViewAction}
               className={`font-display text-sm sm:text-base font-bold text-slate-900 hover:text-violet-700 truncate ${
                 hostel.contactLocked ? 'blur-sm' : ''
               }`}
@@ -1493,7 +1377,7 @@ function HostelListRow({
         <div className="flex flex-col gap-2 justify-start">
           <button
             type="button"
-            onClick={onViewDetails}
+            onClick={handleViewAction}
             className="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
           >
             View
@@ -1568,6 +1452,7 @@ function HostelCard({
   onSave,
   onViewDetails,
   onOpenReviews,
+  onRequestAccess,
   contactOpen,
   onContactToggle,
   onUnlockContact,
@@ -1580,6 +1465,7 @@ function HostelCard({
   onSave: () => void;
   onViewDetails: () => void;
   onOpenReviews: () => void;
+  onRequestAccess: () => void;
   contactOpen: boolean;
   onContactToggle: () => void;
   onUnlockContact: () => void;
@@ -1592,14 +1478,30 @@ function HostelCard({
   const whatsappHref = toWhatsAppHref(whatsappNumber);
   const availability = getRoomAvailability(hostel.available, hostel.totalRooms);
 
+  const handleCardClick = () => {
+    if (hostel.contactLocked) {
+      onRequestAccess();
+      return;
+    }
+    onViewDetails();
+  };
+
+  const handleViewAction = () => {
+    if (hostel.contactLocked) {
+      onRequestAccess();
+      return;
+    }
+    onViewDetails();
+  };
+
   return (
     <div
       className="bg-white rounded-2xl border border-slate-100 overflow-hidden card-hover group shadow-sm cursor-pointer"
-      onClick={onViewDetails}
+      onClick={handleCardClick}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          onViewDetails();
+          handleCardClick();
         }
       }}
       role="button"
@@ -1769,8 +1671,9 @@ function HostelCard({
               type="button"
               onClick={(event) => {
                 event.stopPropagation();
-                onViewDetails();
+                handleViewAction();
               }}
+              disabled={hostel.contactLocked}
               className="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
             >
               View Hostel
@@ -1779,14 +1682,18 @@ function HostelCard({
               type="button"
               onClick={(event) => {
                 event.stopPropagation();
+                if (hostel.contactLocked) {
+                  onRequestAccess();
+                  return;
+                }
                 onContactToggle();
               }}
               className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all duration-150 ${
-                availability.availableRooms === 0
+                hostel.contactLocked || availability.availableRooms === 0
                   ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
                   : 'gradient-primary text-white hover:opacity-90 active:scale-95 shadow-sm'
               }`}
-              disabled={availability.availableRooms === 0}
+              disabled={hostel.contactLocked || availability.availableRooms === 0}
             >
               <Phone size={13} />
               Contact
@@ -1821,7 +1728,7 @@ function HostelCard({
             {hostel.contactLocked ? (
               <div className="space-y-2">
                 <p className="text-[11px] text-slate-600">
-                  Full content is locked. Unlock to reveal hostel name, agent name and contact.
+                  Full hostel detail is locked. Unlock to reveal hostel name, images, and other details.
                 </p>
                 <button
                   type="button"
@@ -1858,6 +1765,77 @@ function HostelCard({
             )}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+function AccessPromptModal({
+  hostel,
+  studentSession,
+  hasActiveSubscription,
+  onClose,
+  onSignIn,
+  onSubscribe,
+  onContinue,
+}: {
+  hostel: HostelListing;
+  studentSession: StudentAuthAccount | null;
+  hasActiveSubscription: boolean;
+  onClose: () => void;
+  onSignIn: () => void;
+  onSubscribe: () => void;
+  onContinue: () => void;
+}) {
+  const isSignedIn = Boolean(studentSession);
+  const primaryLabel = !isSignedIn ? 'Sign in' : hasActiveSubscription ? 'Open hostel' : 'Subscribe';
+  const subtitle = !isSignedIn
+    ? 'Sign in to continue and unlock full access to this hostel.'
+    : hasActiveSubscription
+      ? 'Your subscription is active. You can continue to the hostel now.'
+      : 'Subscribe to continue and unlock full access to this hostel.';
+
+  return (
+    <div
+      className="fixed inset-0 z-[75] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Access required for ${hostel.name}`}
+    >
+      <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-2xl">
+        <div className="bg-gradient-to-br from-violet-600 via-violet-700 to-slate-900 px-5 py-5 text-white">
+          <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-white/70">Access required</p>
+          <h3 className="mt-2 font-display text-2xl font-black">{hostel.name}</h3>
+          <p className="mt-2 text-sm text-white/85">{subtitle}</p>
+        </div>
+        <div className="px-5 py-5 space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+            <p className="font-semibold text-slate-900">Full access includes:</p>
+            <ul className="mt-2 space-y-1 text-sm">
+              <li>• Hostel details and photos</li>
+              <li>• Agent contact information</li>
+              <li>• Booking and review access</li>
+            </ul>
+          </div>
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={isSignedIn && hasActiveSubscription ? onContinue : isSignedIn ? onSubscribe : onSignIn}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white hover:bg-violet-700 transition-colors"
+            >
+              {primaryLabel}
+              <ArrowRight size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-xs font-semibold text-slate-500 hover:text-slate-700"
+            >
+              Close
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

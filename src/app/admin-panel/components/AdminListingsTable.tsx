@@ -1,10 +1,9 @@
-'use client';
+﻿'use client';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BadgeCheck,
   Building2,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Eye,
@@ -12,7 +11,6 @@ import {
   PauseCircle,
   PlayCircle,
   Search,
-  XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getRoomAvailability } from '@/lib/roomAvailability';
@@ -28,20 +26,22 @@ type Props = {
 
 const statusBadge: Record<ListingStatus, string> = {
   active: 'badge-active',
-  pending: 'badge-pending',
+  pending: 'badge-draft',
   rejected: 'badge-rejected',
   draft: 'badge-draft',
   booked: 'badge-booked',
   halted: 'bg-slate-700 text-white border border-slate-700',
+  expired: 'bg-orange-500 text-white border border-orange-500',
 };
 
 const statusLabel: Record<ListingStatus, string> = {
-  active: 'Active',
-  pending: 'Pending',
+  active: 'Live',
+  pending: 'Draft',
   rejected: 'Rejected',
   draft: 'Draft',
   booked: 'Fully Booked',
   halted: 'Halted',
+  expired: 'Expired',
 };
 
 type SortColumn = 'name' | 'school' | 'agent' | 'price' | 'available' | 'status' | 'submittedAt';
@@ -209,14 +209,6 @@ export default function AdminListingsTable({
     setActioning(null);
   };
 
-  const approvePending = (id: string) =>
-    runAction(
-      `approve-${id}`,
-      () => onSetStatus(id, 'active'),
-      'Listing approved and published',
-      'Unable to approve listing'
-    );
-
   const toggleFlag = (listing: AdminListing) =>
     runAction(
       `flag-${listing.id}`,
@@ -303,7 +295,7 @@ export default function AdminListingsTable({
         <div>
           <h3 className="font-display text-base font-bold text-slate-900">Hostel Listings</h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            {sorted.length} total · {listings.filter((listing) => listing.status === 'pending').length} pending review
+            {sorted.length} total · {listings.filter((listing) => listing.status === 'active').length} live
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
@@ -332,8 +324,7 @@ export default function AdminListingsTable({
             <option value="all">All Status</option>
             <option value="flagged">Flagged</option>
             <option value="reviewed">Reviewed</option>
-            <option value="pending">Pending</option>
-            <option value="active">Active</option>
+            <option value="active">Live</option>
             <option value="booked">Fully Booked</option>
             <option value="halted">Halted</option>
             <option value="rejected">Rejected</option>
@@ -517,28 +508,6 @@ export default function AdminListingsTable({
                   <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">{formatDate(listing.submittedAt)}</td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-1">
-                      {listing.status === 'pending' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => approvePending(listing.id)}
-                            disabled={actioning === `approve-${listing.id}`}
-                            title="Approve listing"
-                            className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors disabled:opacity-50"
-                          >
-                            <CheckCircle2 size={15} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openConfirmAction('reject', listing)}
-                            disabled={actioning === `reject-${listing.id}`}
-                            title="Reject listing"
-                            className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 transition-colors disabled:opacity-50"
-                          >
-                            <XCircle size={15} />
-                          </button>
-                        </>
-                      )}
                       {listing.status === 'active' || listing.status === 'booked' ? (
                         <button
                           type="button"

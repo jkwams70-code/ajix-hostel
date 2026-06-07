@@ -4,9 +4,9 @@ import {
   getAgentSessionSecret,
   verifyAgentSessionToken,
 } from '@/lib/agentAuth';
-import { deleteAgentAuthAccountByEmail } from '@/server/agentAuthStore';
 import {
-  deleteAgentAccountData,
+  getAgentIdentityByEmail,
+  scheduleAgentDeletion,
   recordSessionActivity,
 } from '@/server/adminStore';
 
@@ -22,15 +22,18 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
   }
 
-  const deleted = await deleteAgentAuthAccountByEmail(email);
-  if (!deleted.ok) {
+  const identity = await getAgentIdentityByEmail(email);
+  if (!identity) {
     return NextResponse.json({ ok: false, error: 'Account not found' }, { status: 404 });
   }
 
-  const cleanup = await deleteAgentAccountData(email);
+  const scheduled = await scheduleAgentDeletion(identity.agentId, 'Self-requested account deletion');
+  if (!scheduled) {
+    return NextResponse.json({ ok: false, error: 'Account not found' }, { status: 404 });
+  }
   await recordSessionActivity(
-    'Agent account deleted',
-    `${deleted.account?.fullName || 'Agent'} (${email}) | ${cleanup.deletedListings} listing(s) removed`
+    'Agent account deletion requested',
+    `${identity.agentName || 'Agent'} (${email}) | 24-hour deletion window started`
   );
 
   const response = NextResponse.json(
@@ -46,4 +49,3 @@ export async function POST(request: NextRequest) {
   });
   return response;
 }
-

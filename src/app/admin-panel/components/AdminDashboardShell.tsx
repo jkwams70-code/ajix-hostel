@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import AdminActivityFeed from './AdminActivityFeed';
+import AdminArchivePanel from './AdminArchivePanel';
 import AdminAgentsTable from './AdminAgentsTable';
 import AdminCharts from './AdminCharts';
 import AdminKPIGrid from './AdminKPIGrid';
@@ -12,6 +13,7 @@ import AdminListingsTable from './AdminListingsTable';
 import AdminMonetizationPanel from './AdminMonetizationPanel';
 import AdminStudentsPanel from './AdminStudentsPanel';
 import AdminSupportPanel from './AdminSupportPanel';
+import { getAgentPlanCapacity } from '@/lib/monetizationPlans';
 import type {
   AdminDashboardData,
   AdminDashboardResponse,
@@ -21,13 +23,16 @@ import type {
   ListingStatus,
 } from './types';
 
-const REFRESH_INTERVAL_MS = 15000;
+const REFRESH_INTERVAL_MS = 60000;
 
 function toDashboardData(payload?: AdminDashboardData): AdminDashboardData {
   return (
     payload ?? {
       listings: [],
       agents: [],
+      archivedAgents: [],
+      archivedListings: [],
+      archivedBookings: [],
       bookings: [],
       studentOverview: {
         totalAccounts: 0,
@@ -46,10 +51,12 @@ function toMonetizationData(payload?: AdminMonetizationData): AdminMonetizationD
   return (
     payload ?? {
       agentSubscriptions: [],
+      studentSubscriptions: [],
+      studentRequests: [],
       recentUnlocks: [],
       renewalRequests: [],
       benefitGrants: [],
-      studentAccessRequests: [],
+      publicHostelsReport: { items: [], totalCandidates: 0, visibleCount: 0, hiddenCount: 0, hiddenListings: [] },
     }
   );
 }
@@ -69,8 +76,11 @@ function formatTimestamp(value: string): string {
   });
 }
 
-function normalizeTierLabelFromPlanLabel(planLabel: string): 'Free' | 'Pro' | 'Plus' | 'Elite' {
+function normalizeTierLabelFromPlanLabel(planLabel: string): 'Free' | 'Pro' | 'Plus' | 'Elite' | 'Unlimited' {
   const text = (planLabel || '').trim().toLowerCase();
+  if (text.includes('unlimited')) {
+    return 'Unlimited';
+  }
   if (text.includes('elite') || text.includes('yearly')) {
     return 'Elite';
   }
@@ -81,6 +91,104 @@ function normalizeTierLabelFromPlanLabel(planLabel: string): 'Free' | 'Pro' | 'P
     return 'Pro';
   }
   return 'Free';
+}
+
+function buildAgentLookupKeys(agent: { id: string; email: string; phone: string }) {
+  const keys = new Set<string>();
+  if (agent.id) {
+    keys.add(agent.id);
+  }
+  const normalizedEmail = (agent.email || '').trim().toLowerCase();
+  if (normalizedEmail) {
+    keys.add(`agent-${normalizedEmail.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48)}`);
+  }
+  const phoneDigits = (agent.phone || '').replace(/[^\d]/g, '');
+  if (phoneDigits) {
+    keys.add(`agent-${phoneDigits.slice(-10)}`);
+  }
+  return Array.from(keys);
+}
+
+function getSubscriptionTierPriority(planLabel: string | null | undefined): number {
+  const text = String(planLabel || '').trim().toLowerCase();
+  if (text.includes('unlimited')) return 40;
+  if (text.includes('elite')) return 30;
+  if (text.includes('plus')) return 20;
+  if (text.includes('pro')) return 10;
+  return 0;
+}
+
+function chooseBestAgentSubscription(
+  records: Array<AdminMonetizationData['agentSubscriptions'][number] | null | undefined>
+) {
+  return (
+    records
+      .filter((record): record is NonNullable<typeof record> => Boolean(record))
+      .sort((a, b) => {
+        const aStatusScore = a.status === 'active' ? 3 : 1;
+        const bStatusScore = b.status === 'active' ? 3 : 1;
+        if (aStatusScore !== bStatusScore) {
+          return bStatusScore - aStatusScore;
+        }
+
+        const sourceRank = (source: string | undefined) => {
+          switch ((source || '').toLowerCase()) {
+            case 'subscription':
+              return 3;
+            case 'trial':
+            case 'promo':
+              return 2;
+            case 'manual':
+            case 'default':
+              return 1;
+            default:
+              return 0;
+          }
+        };
+        const aSourceScore = sourceRank(a.source);
+        const bSourceScore = sourceRank(b.source);
+        if (aSourceScore !== bSourceScore) {
+          return bSourceScore - aSourceScore;
+        }
+
+        const aTierScore = getSubscriptionTierPriority(a.planLabel);
+        const bTierScore = getSubscriptionTierPriority(b.planLabel);
+        if (aTierScore !== bTierScore) {
+          return bTierScore - aTierScore;
+        }
+
+        return new Date(b.updatedAt || b.startsAt).getTime() - new Date(a.updatedAt || a.startsAt).getTime();
+      })[0] || null
+  );
+}
+
+function chooseBestRenewalRequest(
+  records: Array<AdminMonetizationData['renewalRequests'][number] | null | undefined>
+) {
+  const requestScore: Record<string, number> = {
+    pending: 4,
+    accepted: 3,
+    transaction_submitted: 2,
+    activated: 1,
+    rejected: 0,
+  };
+
+  return (
+    records
+      .filter((record): record is NonNullable<typeof record> => Boolean(record))
+      .sort((a, b) => {
+        const aScore = requestScore[a.status] ?? 0;
+        const bScore = requestScore[b.status] ?? 0;
+        if (aScore !== bScore) {
+          return bScore - aScore;
+        }
+        return new Date(b.updatedAt || b.submittedAt).getTime() - new Date(a.updatedAt || a.submittedAt).getTime();
+      })[0] || null
+  );
+}
+
+function isPaidTier(planLabel: string | null | undefined) {
+  return normalizeTierLabelFromPlanLabel(String(planLabel || '')) !== 'Free';
 }
 
 export default function AdminDashboardShell() {
@@ -164,6 +272,9 @@ export default function AdminDashboardShell() {
     fetchDashboard();
     fetchMonetization(true);
     const intervalId = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
       fetchDashboard(true);
       fetchMonetization(true);
     }, REFRESH_INTERVAL_MS);
@@ -213,8 +324,8 @@ export default function AdminDashboardShell() {
   const handleVerifyAgent = (id: string, verified: boolean) =>
     postAction({ action: 'agent.verify', agentId: id, verified });
 
-  const handleSetAgentStatus = (id: string, status: AgentStatus) =>
-    postAction({ action: 'agent.setStatus', agentId: id, status });
+  const handleSetAgentStatus = (id: string, status: AgentStatus, reason?: string) =>
+    postAction({ action: 'agent.setStatus', agentId: id, status, reason });
 
   const handleAddSchool = async () => {
     const schoolName = window.prompt('Enter school short name (e.g. UMaT):', '');
@@ -319,6 +430,21 @@ export default function AdminDashboardShell() {
     }
   };
 
+  const handleRevokeContactUnlock = async (input: {
+    unlockId?: string;
+    viewerKey?: string;
+  }) => {
+    const ok = await postMonetizationAction({
+      action: 'contact.unlock.revoke',
+      unlockId: input.unlockId,
+      viewerKey: input.viewerKey,
+    });
+    if (ok) {
+      toast.success('Unlock revoked');
+      await fetchMonetization(true);
+    }
+  };
+
   const handleReviewRenewalRequest = async (input: {
     requestId: string;
     decision: 'accepted' | 'rejected';
@@ -342,6 +468,40 @@ export default function AdminDashboardShell() {
       );
       await fetchDashboard(true);
     }
+  };
+
+  const handleReviewStudentRequest = async (input: {
+    requestId: string;
+    decision: 'accepted' | 'rejected';
+    reviewNote?: string;
+    adminPaymentPhone?: string;
+    adminPaymentInstructions?: string;
+  }): Promise<boolean> => {
+    const ok = await postMonetizationAction({
+      action: 'student.subscription.reviewRequest',
+      requestId: input.requestId,
+      decision: input.decision,
+      reviewNote: input.reviewNote,
+      adminPaymentPhone: input.adminPaymentPhone,
+      adminPaymentInstructions: input.adminPaymentInstructions,
+    });
+    if (ok) {
+      toast.success(input.decision === 'accepted' ? 'Request accepted' : 'Request rejected');
+      // Do NOT call fetchMonetization here - postMonetizationAction already updated state with fresh snapshot from server
+    }
+    return ok;
+  };
+
+  const handleActivateStudentRequest = async (input: { requestId: string }): Promise<boolean> => {
+    const ok = await postMonetizationAction({
+      action: 'student.subscription.activateRequest',
+      requestId: input.requestId,
+    });
+    if (ok) {
+      toast.success('Subscription activated');
+      // Do NOT call fetchMonetization here - postMonetizationAction already updated state with fresh snapshot from server
+    }
+    return ok;
   };
 
   const handleActivateRenewalRequest = async (input: {
@@ -384,51 +544,13 @@ export default function AdminDashboardShell() {
     }
   };
 
-  const handleReviewStudentAccessRequest = async (input: {
-    requestId: string;
-    decision: 'accepted' | 'rejected';
-    reviewNote?: string;
-    adminPaymentPhone?: string;
-    adminPaymentInstructions?: string;
-  }) => {
-    const ok = await postMonetizationAction({
-      action: 'student.access.reviewRequest',
-      requestId: input.requestId,
-      decision: input.decision,
-      reviewNote: input.reviewNote,
-      adminPaymentPhone: input.adminPaymentPhone,
-      adminPaymentInstructions: input.adminPaymentInstructions,
-    });
-    if (ok) {
-      toast.success(
-        input.decision === 'accepted'
-          ? 'Student request accepted. Waiting for transaction details.'
-          : 'Student request rejected'
-      );
-      await fetchDashboard(true);
-    }
-  };
 
-  const handleActivateStudentAccessRequest = async (input: { requestId: string }) => {
-    const ok = await postMonetizationAction({
-      action: 'student.access.activateRequest',
-      requestId: input.requestId,
-    });
-    if (ok) {
-      toast.success('Student access activated');
-      await fetchDashboard(true);
-    }
-  };
-
-  const handleSetAgentSubscriptionStatus = async (
-    agentId: string,
-    status: 'active' | 'inactive'
-  ): Promise<boolean> => {
-    const ok = await postMonetizationAction({
-      action: 'agent.subscription.set',
+  const handleFlagAgent = async (agentId: string, flagged: boolean, reason?: string): Promise<boolean> => {
+    const ok = await postAction({
+      action: 'agent.flag',
       agentId,
-      status,
-      note: 'Quick action from Agents table',
+      flagged,
+      reason,
     });
     if (ok) {
       await fetchDashboard(true);
@@ -436,8 +558,20 @@ export default function AdminDashboardShell() {
     return ok;
   };
 
-  const pendingCount = useMemo(
-    () => data.listings.filter((listing) => listing.status === 'pending').length,
+  const handleDeleteAgent = async (agentId: string, reason?: string): Promise<boolean> => {
+    const ok = await postAction({
+      action: 'agent.delete',
+      agentId,
+      reason,
+    });
+    if (ok) {
+      await fetchDashboard(true);
+    }
+    return ok;
+  };
+
+  const draftCount = useMemo(
+    () => data.listings.filter((listing) => listing.status === 'draft').length,
     [data.listings]
   );
   const monetizationSnapshot = useMemo(() => {
@@ -450,7 +584,7 @@ export default function AdminDashboardShell() {
     const rejected = monetizationData.renewalRequests.filter((entry) => entry.status === 'rejected').length;
     const expired = monetizationData.agentSubscriptions.filter((entry) => {
       if (entry.status !== 'active') {
-        return true;
+        return false;
       }
       if (!entry.endsAt) {
         return false;
@@ -461,49 +595,98 @@ export default function AdminDashboardShell() {
 
     return { requests, accepted, transaction, active, rejected, expired };
   }, [monetizationData.agentSubscriptions, monetizationData.renewalRequests]);
+  const activeListingCountByAgentId = useMemo(() => {
+    const map: Record<string, number> = {};
+    data.listings.forEach((listing) => {
+      if (listing.status !== 'active' && listing.status !== 'booked') {
+        return;
+      }
+      map[listing.agentId] = (map[listing.agentId] || 0) + 1;
+    });
+    return map;
+  }, [data.listings]);
   const subscriptionStateByAgentId = useMemo(() => {
     const map: Record<
       string,
       {
-        status: 'active' | 'inactive';
+        status: 'active' | 'pending' | 'expired' | 'inactive';
         endsAt: string | null;
-        source: 'default' | 'manual' | 'trial' | 'subscription';
-        tier: 'Free' | 'Pro' | 'Plus' | 'Elite';
+        source: 'default' | 'manual' | 'trial' | 'promo' | 'subscription';
+        tier: 'Free' | 'Pro' | 'Plus' | 'Elite' | 'Unlimited';
+        label: string;
+        requestStatus: 'pending' | 'accepted' | 'transaction_submitted' | 'activated' | 'rejected' | null;
+        capacity: number;
+        activeListings: number;
+        remainingSlots: number;
       }
     > = {};
-    const latestActivatedByAgentId = new Map<string, string>();
+    const sortedSubscriptions = [...monetizationData.agentSubscriptions].sort((a, b) => {
+      const aTime = new Date(a.updatedAt || a.endsAt || a.startsAt).getTime();
+      const bTime = new Date(b.updatedAt || b.endsAt || b.startsAt).getTime();
+      return bTime - aTime;
+    });
+    const sortedRequests = [...monetizationData.renewalRequests].sort((a, b) => {
+      const aTime = new Date(a.updatedAt || a.submittedAt).getTime();
+      const bTime = new Date(b.updatedAt || b.submittedAt).getTime();
+      return bTime - aTime;
+    });
 
-    monetizationData.renewalRequests
-      .filter((entry) => entry.status === 'activated')
-      .sort((a, b) => {
-        const aTime = new Date(a.activatedAt || a.reviewedAt || a.updatedAt || a.submittedAt).getTime();
-        const bTime = new Date(b.activatedAt || b.reviewedAt || b.updatedAt || b.submittedAt).getTime();
-        return bTime - aTime;
-      })
-      .forEach((entry) => {
-        if (!latestActivatedByAgentId.has(entry.agentId)) {
-          latestActivatedByAgentId.set(entry.agentId, entry.planLabel);
-        }
-      });
+    data.agents.forEach((agent) => {
+      const lookupKeys = buildAgentLookupKeys(agent);
+      const matchingSubscriptions = sortedSubscriptions.filter((entry) => lookupKeys.includes(entry.agentId));
+      const matchingRequests = sortedRequests.filter((entry) => lookupKeys.includes(entry.agentId));
+      const paidSubscription = chooseBestAgentSubscription(
+        matchingSubscriptions.filter((entry) => isPaidTier(entry.planLabel) || entry.source === 'subscription' || entry.source === 'trial' || entry.source === 'promo')
+      );
+      const subscription = paidSubscription || chooseBestAgentSubscription(matchingSubscriptions);
+      const request = chooseBestRenewalRequest(matchingRequests);
+      const activatedRequest =
+        matchingRequests
+          .filter((entry) => entry.status === 'activated')
+          .sort((a, b) => new Date(b.updatedAt || b.submittedAt).getTime() - new Date(a.updatedAt || a.submittedAt).getTime())[0] || null;
+      const planLabel =
+        (subscription && isPaidTier(subscription.planLabel) ? subscription.planLabel : activatedRequest?.planLabel) ||
+        subscription?.planLabel ||
+        request?.planLabel ||
+        '';
+      const normalizedTier = normalizeTierLabelFromPlanLabel(planLabel);
+      const tier = normalizedTier;
+      const endsAt = subscription?.endsAt || null;
+      const requestStatus = activatedRequest?.status || request?.status || null;
+      const inProcess =
+        requestStatus === 'pending' || requestStatus === 'accepted' || requestStatus === 'transaction_submitted';
+      const expired = Boolean(
+        subscription?.status === 'active' &&
+          endsAt &&
+          Number.isFinite(new Date(endsAt).getTime()) &&
+          new Date(endsAt).getTime() <= Date.now()
+      );
+      let status: 'active' | 'pending' | 'expired' | 'inactive' = 'inactive';
+      if ((subscription?.status === 'active' && !expired && isPaidTier(subscription.planLabel)) || activatedRequest) {
+        status = 'active';
+      } else if (inProcess) {
+        status = 'pending';
+      } else if (expired) {
+        status = 'expired';
+      }
+      const capacity = status === 'active' ? getAgentPlanCapacity(tier.toLowerCase()) : 0;
+      const activeListings = activeListingCountByAgentId[agent.id] || 0;
+      const remainingSlots = Math.max(0, capacity - activeListings);
 
-    monetizationData.agentSubscriptions.forEach((entry) => {
-      const activatedPlanLabel = latestActivatedByAgentId.get(entry.agentId) || '';
-      const tierFromActivatedRequest = normalizeTierLabelFromPlanLabel(activatedPlanLabel);
-      const tier =
-        tierFromActivatedRequest !== 'Free'
-          ? tierFromActivatedRequest
-          : entry.source === 'subscription'
-            ? 'Pro'
-            : 'Free';
-      map[entry.agentId] = {
-        status: entry.status,
-        endsAt: entry.endsAt,
-        source: entry.source,
+      map[agent.id] = {
+        status,
+        endsAt,
+        source: activatedRequest ? 'subscription' : subscription?.source || 'default',
         tier,
+        label: status === 'active' ? tier : 'Free',
+        requestStatus,
+        capacity,
+        activeListings,
+        remainingSlots,
       };
     });
     return map;
-  }, [monetizationData.agentSubscriptions, monetizationData.renewalRequests]);
+  }, [activeListingCountByAgentId, data.agents, monetizationData.agentSubscriptions, monetizationData.renewalRequests]);
 
   const listingsViewFilter = useMemo(() => {
     const filter = searchParams.get('filter');
@@ -538,6 +721,19 @@ export default function AdminDashboardShell() {
     );
   }
 
+  if (sectionParam === 'archive') {
+    return (
+      <div className="space-y-6">
+        <AdminArchivePanel
+          archivedAgents={data.archivedAgents || []}
+          archivedListings={data.archivedListings || []}
+          archivedBookings={data.archivedBookings || []}
+          loading={loading}
+        />
+      </div>
+    );
+  }
+
   if (sectionParam === 'monetization') {
     return (
       <div className="space-y-6">
@@ -559,19 +755,29 @@ export default function AdminDashboardShell() {
           agents={data.agents}
           listings={data.listings}
           subscriptions={monetizationData.agentSubscriptions}
+          studentSubscriptions={monetizationData.studentSubscriptions}
           unlocks={monetizationData.recentUnlocks}
           renewalRequests={monetizationData.renewalRequests}
           benefitGrants={monetizationData.benefitGrants}
-          studentAccessRequests={monetizationData.studentAccessRequests}
+          studentRequests={monetizationData.studentRequests || []}
+          publicHostelsReport={monetizationData.publicHostelsReport}
           loading={loading}
           submitting={monetizationSubmitting}
           onSetSubscription={handleSetAgentSubscription}
           onGrantUnlock={handleGrantContactUnlock}
+          onRevokeUnlock={handleRevokeContactUnlock}
           onReviewRenewalRequest={handleReviewRenewalRequest}
           onActivateRenewalRequest={handleActivateRenewalRequest}
+          onReviewStudentRequest={handleReviewStudentRequest}
+          onActivateStudentRequest={handleActivateStudentRequest}
           onGrantBenefit={handleGrantAgentBenefit}
-          onReviewStudentAccessRequest={handleReviewStudentAccessRequest}
-          onActivateStudentAccessRequest={handleActivateStudentAccessRequest}
+          onRepairUnlocks={async () => {
+            const ok = await postMonetizationAction({ action: 'repair.student.unlocks' });
+            if (ok) {
+              await fetchMonetization(true);
+            }
+            return ok;
+          }}
         />
       </div>
     );
@@ -607,9 +813,9 @@ export default function AdminDashboardShell() {
         </div>
       </div>
 
-      {pendingCount > 0 && (
+      {draftCount > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800 font-semibold">
-          {pendingCount} listing(s) are pending approval.
+          {draftCount} listing(s) are in draft.
         </div>
       )}
 
@@ -684,18 +890,19 @@ export default function AdminDashboardShell() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        <div id="admin-section-agents" className="xl:col-span-8">
+      <div className="space-y-6">
+        <div id="admin-section-agents">
           <AdminAgentsTable
             agents={data.agents}
             loading={loading}
             onVerify={handleVerifyAgent}
             onSetStatus={handleSetAgentStatus}
+            onFlagAgent={handleFlagAgent}
+            onDeleteAgent={handleDeleteAgent}
             subscriptionStateByAgentId={subscriptionStateByAgentId}
-            onSetSubscriptionStatus={handleSetAgentSubscriptionStatus}
           />
         </div>
-        <div id="admin-section-reviews" className="xl:col-span-4">
+        <div id="admin-section-reviews">
           <AdminActivityFeed activities={data.activities} loading={loading} />
         </div>
       </div>

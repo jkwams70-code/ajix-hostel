@@ -42,6 +42,7 @@
     "dev": "next dev -H 0.0.0.0 -p 4028",
     "build": "next build",
     "start": "next start -H 0.0.0.0 -p 4028",
+    "start:prod": "node scripts/start-prod.js",
     "lint": "next lint",
     "lint:fix": "next lint --fix",
     "format": "prettier --write \"src/**/*.{ts,tsx,css,md,json}\"",

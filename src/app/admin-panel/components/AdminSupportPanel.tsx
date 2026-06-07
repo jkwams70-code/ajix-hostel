@@ -99,57 +99,78 @@ export default function AdminSupportPanel({ fullPage = false }: { fullPage?: boo
     };
   }, [activeReplyThreadId]);
 
+  const normalizedThreads = React.useMemo(() => {
+    return threads.map((thread) => {
+      const compactMessages = thread.messages.filter((message, index, list) => {
+        const previous = list[index - 1];
+        if (!previous) {
+          return true;
+        }
+        return (
+          previous.senderRole !== message.senderRole ||
+          previous.content.trim() !== message.content.trim()
+        );
+      });
+      return {
+        ...thread,
+        messages: compactMessages,
+      };
+    });
+  }, [threads]);
+
   return (
     <div
-      className={`border border-slate-100 bg-white p-5 ${
-        fullPage ? 'rounded-2xl min-h-[calc(100vh-13rem)]' : 'rounded-2xl'
+      className={`${
+        fullPage
+          ? 'rounded-2xl bg-transparent p-0'
+          : 'border border-slate-100 bg-white p-5 rounded-2xl'
       }`}
     >
-      <div className="flex items-center justify-between gap-3 mb-3">
-        <div>
-          <h3 className="font-display text-base font-bold text-slate-900">Messages Inbox</h3>
-          <p className="text-xs text-slate-500 mt-0.5">Direct messages from students and agents</p>
+      {!fullPage ? (
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <div>
+            <h3 className="font-display text-base font-bold text-slate-900">Messages Inbox</h3>
+            <p className="text-xs text-slate-500 mt-0.5">Direct messages from students and agents</p>
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {loading ? (
         <p className="text-xs text-slate-500">Loading messages...</p>
-      ) : threads.length === 0 ? (
+      ) : normalizedThreads.length === 0 ? (
         <p className="text-xs text-slate-500">No messages yet.</p>
       ) : (
-        <div className={`space-y-2 overflow-y-auto pr-1 ${fullPage ? 'max-h-[calc(100vh-20rem)]' : 'max-h-[420px]'}`}>
-          {threads.map((thread) => (
-            <article key={thread.id} className="rounded-xl border border-slate-300 bg-white p-2">
+        <div className={`space-y-2 pr-1 ${fullPage ? 'pb-6' : 'overflow-y-auto max-h-[420px]'}`}>
+          {normalizedThreads.map((thread) => (
+            <article key={thread.id} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="text-sm font-semibold text-slate-800">{thread.subject}</p>
-                  <p className="text-[11px] text-slate-500">
-                    {thread.ownerRole} - {thread.ownerName} ({thread.ownerKey})
-                  </p>
+                  <p className="text-[11px] text-slate-500">{thread.ownerName}</p>
                 </div>
               </div>
 
-              <div className="mt-1 space-y-0.5 max-h-36 overflow-y-auto pr-1">
+              <div className={`mt-2 space-y-1 text-sm ${fullPage ? '' : 'max-h-36 overflow-y-auto pr-1'}`}>
                 {thread.messages.map((message) => (
-                  <p
+                  <div
                     key={message.id}
-                    className={`text-[11px] leading-snug ${
+                    className={`rounded-lg px-3 py-2 text-[12px] leading-snug ${
                       message.senderRole === 'admin' ? 'text-violet-700' : 'text-slate-700'
                     }`}
                   >
-                    <span className="font-semibold">
+                    <span className="mr-1 font-semibold">
                       {message.senderRole === 'admin'
                         ? 'Admin:'
                         : message.senderRole === 'agent'
                           ? 'Agent:'
                           : 'Student:'}
-                    </span>{' '}
-                    {message.content}
-                  </p>
+                    </span>
+                    <span>{message.content}</span>
+                  </div>
                 ))}
               </div>
 
-              <div className="mt-1.5 border-t border-slate-200 pt-1.5">
+              <div className="mt-2 border-t border-slate-100 pt-2">
                 <button
                   type="button"
                   data-admin-reply-button

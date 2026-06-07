@@ -44,6 +44,11 @@ function normalizePhone(value: string): string {
   return value.trim();
 }
 
+function normalizeAuthIdentifier(value: string): string {
+  const normalized = value.trim();
+  return normalized.includes('@') ? normalized.toLowerCase() : normalized;
+}
+
 function hashPassword(password: string, salt: string): string {
   return scryptSync(password, salt, 64).toString('hex');
 }
@@ -76,12 +81,15 @@ export async function registerStudentAuthAccount(input: RegisterInput): Promise<
   const phone = normalizePhone(input.phone);
   const password = input.password;
 
-  if (!email || !fullName || !phone || password.length < 6) {
+  const identifier = email || phone;
+  if (!identifier || !fullName || password.length < 6) {
     return { ok: false, reason: 'invalid' };
   }
 
+  const effectiveEmail = email || phone;
+
   const db = getDatabase();
-  const existing = db.prepare('SELECT email FROM students WHERE email = ?').get(email);
+  const existing = db.prepare('SELECT email FROM students WHERE email = ?').get(effectiveEmail);
   if (existing) {
     return { ok: false, reason: 'exists' };
   }
@@ -101,12 +109,12 @@ export async function registerStudentAuthAccount(input: RegisterInput): Promise<
       createdAt,
       updatedAt
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(email, fullName, phone, passwordSalt, passwordHash, JSON.stringify([]), now, now);
+  ).run(effectiveEmail, fullName, phone, passwordSalt, passwordHash, JSON.stringify([]), now, now);
 
   return {
     ok: true,
     account: {
-      email,
+      email: effectiveEmail,
       fullName,
       phone,
       favoriteHostelIds: [],
@@ -117,11 +125,11 @@ export async function registerStudentAuthAccount(input: RegisterInput): Promise<
 }
 
 export async function authenticateStudentAuthAccount(
-  emailInput: string,
+  identifierInput: string,
   password: string
 ): Promise<StudentAuthAccount | null> {
-  const email = normalizeEmail(emailInput);
-  if (!email || !password) {
+  const identifier = normalizeAuthIdentifier(identifierInput);
+  if (!identifier || !password) {
     return null;
   }
 
@@ -130,9 +138,9 @@ export async function authenticateStudentAuthAccount(
     .prepare(
       `SELECT email, fullName, phone, passwordSalt, passwordHash, favoriteHostelIds, createdAt, updatedAt
        FROM students
-       WHERE email = ?`
+       WHERE email = ? OR phone = ?`
     )
-    .get(email) as StoredStudentAuthAccount | undefined;
+    .get(identifier, identifier) as StoredStudentAuthAccount | undefined;
 
   if (!account) {
     return null;
@@ -181,9 +189,36 @@ export async function getStudentAuthAccountByEmail(
   });
 }
 
+export async function getStudentAuthAccountByIdentifier(
+  identifierInput: string
+): Promise<StudentAuthAccount | null> {
+  const identifier = normalizeAuthIdentifier(identifierInput);
+  if (!identifier) {
+    return null;
+  }
+
+  const db = getDatabase();
+  const account = db
+    .prepare(
+      `SELECT email, fullName, phone, passwordSalt, passwordHash, favoriteHostelIds, createdAt, updatedAt
+       FROM students
+       WHERE email = ? OR phone = ?`
+    )
+    .get(identifier, identifier) as StoredStudentAuthAccount | undefined;
+
+  if (!account) {
+    return null;
+  }
+
+  return sanitizeAccount({
+    ...account,
+    favoriteHostelIds: parseFavoriteHostelIds(account.favoriteHostelIds as unknown as string),
+  });
+}
+
 export async function hasAnyStudentAuthAccount(): Promise<boolean> {
   const db = getDatabase();
-  const result = db.prepare('SELECT COUNT(*) AS count FROM students').get();
+  const result = db.prepare('SELECT COUNT(*) AS count FROM students').get() as { count: number } | undefined;
   return Boolean(result && result.count > 0);
 }
 
@@ -240,16 +275,24 @@ export async function toggleStudentFavoriteHostel(
   return { ok: true, favorites: nextFavorites };
 }
 
+type StudentAdminSnapshot = {
+  totalAccounts: number;
+  totalSavedHostels: number;
+  activeStudents: number;
+  recentAccounts: Array<{ email: string; fullName: string; phone: string; savedHostels: number; createdAt: string; updatedAt: string }>;
+};
+
 export async function getStudentAdminSnapshot(): Promise<StudentAdminSnapshot> {
   const db = getDatabase();
 
-  const totalAccountsResult = db.prepare('SELECT COUNT(*) AS count FROM students').get();
+  const totalAccountsResult = db.prepare('SELECT COUNT(*) AS count FROM students').get() as { count: number } | undefined;
   const totalAccounts = totalAccountsResult?.count ?? 0;
 
-  const totalSavedHostels = db
+  const totalSavedHostelsRows = db
     .prepare('SELECT favoriteHostelIds FROM students')
-    .all()
-    .reduce((sum: number, row: { favoriteHostelIds: string }) => {
+    .all() as Array<{ favoriteHostelIds: string }>;
+
+  const totalSavedHostels = totalSavedHostelsRows.reduce((sum: number, row: { favoriteHostelIds: string }) => {
       const favorites = parseFavoriteHostelIds(row.favoriteHostelIds);
       return sum + favorites.filter(Boolean).length;
     }, 0);
@@ -257,18 +300,18 @@ export async function getStudentAdminSnapshot(): Promise<StudentAdminSnapshot> {
   const thirtyDaysAgo = new Date(Date.now() - 1000 * 60 * 60 * 24 * 30).toISOString();
   const activeStudentsResult = db
     .prepare('SELECT COUNT(*) AS count FROM students WHERE updatedAt >= ?')
-    .get(thirtyDaysAgo);
+    .get(thirtyDaysAgo) as { count: number } | undefined;
   const activeStudents = activeStudentsResult?.count ?? 0;
 
-  const recentAccounts = db
+  const recentAccounts = (db
     .prepare(
       `SELECT email, fullName, phone, favoriteHostelIds, createdAt, updatedAt
        FROM students
        ORDER BY updatedAt DESC
        LIMIT 12`
     )
-    .all()
-    .map((account: StoredStudentAuthAccount) => ({
+    .all() as StoredStudentAuthAccount[])
+    .map((account) => ({
       email: account.email,
       fullName: account.fullName,
       phone: account.phone,

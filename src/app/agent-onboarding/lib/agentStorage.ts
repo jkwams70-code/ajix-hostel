@@ -35,6 +35,7 @@ export type AgentAgencyProfile = {
   city: string;
   idType: string;
   idNumber: string;
+  idImage?: string;
 };
 
 export type AgentListingDetails = {
@@ -63,7 +64,7 @@ export type AgentRoomType = {
 export type StoredAgentListing = {
   id: string;
   createdAt: string;
-  status: 'pending_review' | 'live' | 'halted' | 'rejected';
+  status: 'pending_review' | 'live' | 'draft' | 'halted' | 'rejected' | 'expired' | 'booked';
   haltReason?: string;
   availableRooms?: number;
   totalRoomsSnapshot?: number;
@@ -112,7 +113,8 @@ type SyncListingStatusInput = {
   statuses: Array<{
     id: string;
     externalRef?: string;
-    status: 'active' | 'pending' | 'rejected' | 'draft' | 'booked' | 'halted';
+    name?: string;
+    status: 'active' | 'pending' | 'rejected' | 'draft' | 'booked' | 'halted' | 'expired';
     haltReason?: string;
     available?: number;
     totalRooms?: number;
@@ -131,6 +133,7 @@ function normalizeAgencyProfile(agency: AgentAgencyProfile): AgentAgencyProfile 
     ...agency,
     schools: normalizeSchoolList(agency.schools.map((school) => school.trim()).filter(Boolean)),
     city: agency.city.trim(),
+    idImage: agency.idImage?.trim() || undefined,
   };
 }
 
@@ -196,6 +199,10 @@ function writeJsonStorage<T>(key: string, value: T) {
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
+}
+
+function normalizeLookupKey(value: string): string {
+  return value.trim().toLowerCase();
 }
 
 export function readStoredAccounts(): StoredAgentAccount[] {
@@ -532,16 +539,22 @@ export function removeAgentListingForEmail(input: RemoveListingInput): StoredAge
 }
 
 function mapServerStatusToAgentStatus(
-  status: 'active' | 'pending' | 'rejected' | 'draft' | 'booked' | 'halted'
+  status: 'active' | 'pending' | 'rejected' | 'draft' | 'booked' | 'halted' | 'expired'
 ): StoredAgentListing['status'] {
   if (status === 'rejected') {
     return 'rejected';
   }
-  if (status === 'halted' || status === 'draft') {
+  if (status === 'halted') {
     return 'halted';
   }
-  if (status === 'pending') {
-    return 'pending_review';
+  if (status === 'booked') {
+    return 'booked';
+  }
+  if (status === 'expired') {
+    return 'expired';
+  }
+  if (status === 'draft' || status === 'pending') {
+    return 'draft';
   }
   return 'live';
 }
@@ -557,26 +570,38 @@ export function syncAgentListingStatusesForEmail(input: SyncListingStatusInput):
   }
 
   const existingProfile = profiles[profileIndex];
-  const statusById = new Map(
-    input.statuses
-      .filter((item) => item && typeof item.id === 'string')
-      .map((item) => [
-        item.id,
-        {
-          status: mapServerStatusToAgentStatus(item.status),
-          haltReason:
-            item.status === 'halted' && typeof item.haltReason === 'string'
-              ? item.haltReason.trim() || undefined
-              : undefined,
-          availableRooms: Math.max(0, Number(item.available) || 0),
-          totalRoomsSnapshot: Math.max(0, Number(item.totalRooms) || 0),
-        },
-      ])
-  );
+  const statusByListingKey = new Map<string, {
+    status: StoredAgentListing['status'];
+    haltReason?: string;
+    availableRooms: number;
+    totalRoomsSnapshot: number;
+  }>();
+  input.statuses
+    .filter((item) => item && typeof item.id === 'string')
+    .forEach((item) => {
+      const nextMeta = {
+        status: mapServerStatusToAgentStatus(item.status),
+        haltReason:
+          item.status === 'halted' && typeof item.haltReason === 'string'
+            ? item.haltReason.trim() || undefined
+            : undefined,
+        availableRooms: Math.max(0, Number(item.available) || 0),
+        totalRoomsSnapshot: Math.max(0, Number(item.totalRooms) || 0),
+      };
+      statusByListingKey.set(item.id, nextMeta);
+      if (typeof item.externalRef === 'string' && item.externalRef.trim()) {
+        statusByListingKey.set(item.externalRef.trim(), nextMeta);
+      }
+      if (typeof item.name === 'string' && item.name.trim()) {
+        statusByListingKey.set(normalizeLookupKey(item.name), nextMeta);
+      }
+    });
 
   let changed = false;
   const nextListings = existingProfile.listings.map((entry) => {
-    const nextMeta = statusById.get(entry.id);
+    const nextMeta =
+      statusByListingKey.get(entry.id) ||
+      statusByListingKey.get(normalizeLookupKey(entry.listing.hostelName || ''));
     if (!nextMeta) {
       return entry;
     }

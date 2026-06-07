@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { ArrowRight, Building2, MapPin } from 'lucide-react';
+import AppImage from '@/components/ui/AppImage';
 
 const ALL_SCHOOLS_FILTER = 'All';
 
@@ -15,6 +16,7 @@ type SchoolGridItem = {
   color: string;
   accent: string;
   emoji: string;
+  logoSrc?: string;
   popular: boolean;
   stats?: {
     listingCount: number;
@@ -122,9 +124,22 @@ function SchoolCard({
         <div className="absolute top-0 right-0 w-20 h-20 bg-white/10 rounded-full -translate-y-6 translate-x-6" />
         <div className="absolute bottom-0 left-0 w-14 h-14 bg-white/10 rounded-full translate-y-4 -translate-x-4" />
         <div className="relative flex items-start justify-between">
-          <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-xs font-black text-white tracking-wide">
-            {school.emoji}
-          </div>
+          {school.logoSrc ? (
+            <div className="w-10 h-10 rounded-xl overflow-hidden bg-white/15 flex items-center justify-center">
+              <AppImage
+                src={school.logoSrc}
+                alt={`${school.shortName} logo`}
+                width={40}
+                height={40}
+                className="w-10 h-10 object-contain"
+                fallbackSrc="/assets/images/no_image.png"
+              />
+            </div>
+          ) : (
+            <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-xs font-black text-white tracking-wide">
+              {school.emoji}
+            </div>
+          )}
           {school.popular && (
             <span className="bg-amber-400 text-white text-xs font-bold px-2 py-0.5 rounded-full">
               Popular

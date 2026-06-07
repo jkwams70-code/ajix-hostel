@@ -31,7 +31,7 @@ export default function AdminKPIGrid({ listings, agents, schools, studentOvervie
   const activeListings = listings.filter(
     (listing) => listing.status === 'active' || listing.status === 'booked'
   ).length;
-  const pendingListings = listings.filter((listing) => listing.status === 'pending').length;
+  const draftListings = listings.filter((listing) => listing.status === 'draft').length;
   const haltedListings = listings.filter((listing) => listing.status === 'halted').length;
   const flaggedListings = listings.filter((listing) => listing.flagged).length;
   const verifiedAgents = agents.filter((agent) => agent.verified).length;
@@ -42,7 +42,7 @@ export default function AdminKPIGrid({ listings, agents, schools, studentOvervie
       id: 'kpi-active',
       label: 'Active Listings',
       value: activeListings.toLocaleString(),
-      change: `${pendingListings} pending review`,
+      change: `${draftListings} in draft`,
       trend: 'up',
       icon: Building2,
       iconBg: 'bg-violet-100',
@@ -50,15 +50,15 @@ export default function AdminKPIGrid({ listings, agents, schools, studentOvervie
       cardBg: 'bg-white',
     },
     {
-      id: 'kpi-pending',
-      label: 'Pending Approval',
-      value: pendingListings.toLocaleString(),
-      change: pendingListings > 0 ? 'Needs action' : 'All caught up',
-      trend: pendingListings > 0 ? 'alert' : 'neutral',
+      id: 'kpi-draft',
+      label: 'Draft Listings',
+      value: draftListings.toLocaleString(),
+      change: draftListings > 0 ? 'Needs publishing' : 'All caught up',
+      trend: draftListings > 0 ? 'alert' : 'neutral',
       icon: Clock,
       iconBg: 'bg-amber-100',
       iconColor: 'text-amber-600',
-      cardBg: pendingListings > 0 ? 'bg-amber-50 border-amber-200' : 'bg-white',
+      cardBg: draftListings > 0 ? 'bg-amber-50 border-amber-200' : 'bg-white',
     },
     {
       id: 'kpi-agents',

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AgentDashboard from './AgentDashboard';
+import AgentOnboardingWizard, { type OnboardingData } from './AgentOnboardingWizard';
 import {
   clearAgentSession,
   deleteAgentLocalDataByEmail,
@@ -56,6 +57,7 @@ type WizardState = {
   key: number;
   initialStep: number;
   minStep: number;
+  flow: WizardFlow;
   initialData?: Partial<OnboardingData>;
 };
 
@@ -66,7 +68,8 @@ type AgentSubscriptionState = {
   effectiveStatus: 'active' | 'due_soon' | 'expired' | 'inactive';
   daysLeft: number | null;
   status: 'active' | 'inactive';
-  source: 'default' | 'manual' | 'trial' | 'subscription';
+  source: 'default' | 'manual' | 'trial' | 'promo' | 'subscription';
+  planLabel: string;
   startsAt: string | null;
   endsAt: string | null;
   updatedAt: string | null;
@@ -93,6 +96,22 @@ type AgentSubscriptionState = {
   }>;
 };
 
+type AgentModerationState = {
+  status: 'active' | 'suspended' | 'pending';
+  suspendReason?: string;
+  deleteRequestedAt?: string;
+  deleteDueAt?: string;
+  deleteReason?: string;
+};
+
+type ResolvedListingStatus = {
+  id: string;
+  externalRef?: string;
+  name?: string;
+  status: 'active' | 'pending' | 'rejected' | 'draft' | 'booked' | 'halted' | 'expired';
+  haltReason?: string;
+};
+
 type ActionResult = {
   ok: boolean;
   error?: string;
@@ -108,18 +127,16 @@ function buildOnboardingSeed(
       key: Date.now(),
       initialStep: 1,
       minStep: 1,
+      flow: 'full',
       initialData: undefined,
     };
   }
 
-  const hasAgency = Boolean(profile?.agency);
-  const initialStep = hasAgency ? 3 : 2;
-  const minStep = flow === 'full' ? 1 : hasAgency ? 3 : 2;
-
   return {
     key: Date.now(),
-    initialStep,
-    minStep,
+    initialStep: 1,
+    minStep: 1,
+    flow,
     initialData: {
       account: {
         fullName: session.fullName,
@@ -129,7 +146,17 @@ function buildOnboardingSeed(
         avatar: session.avatar || profile?.avatar || '',
         agreeTerms: true,
       },
-      agency: profile?.agency ?? undefined,
+      agency: profile?.agency ?? {
+        agencyName: '',
+        phone: '',
+        whatsapp: '',
+        bio: '',
+        schools: [],
+        city: '',
+        idType: '',
+        idNumber: '',
+        idImage: '',
+      },
       rooms: [],
     },
   };
@@ -141,10 +168,13 @@ export default function AgentPortal() {
   const [session, setSession] = useState<AgentSession | null>(null);
   const [profile, setProfile] = useState<StoredAgentProfile | null>(null);
   const [bookings, setBookings] = useState<AgentBookingRecord[]>([]);
+  const [agentModeration, setAgentModeration] = useState<AgentModerationState | null>(null);
+  const [resolvedListingStatuses, setResolvedListingStatuses] = useState<ResolvedListingStatus[]>([]);
   const [wizardState, setWizardState] = useState<WizardState>({
     key: 0,
     initialStep: 1,
     minStep: 1,
+    flow: 'full',
   });
   const [subscription, setSubscription] = useState<AgentSubscriptionState | null>(null);
   const syncedListingRefs = useRef<Set<string>>(new Set());
@@ -193,7 +223,7 @@ export default function AgentPortal() {
       agentProfile = serverProfile;
     }
 
-    if (agentProfile && !serverProfile) {
+    if (agentProfile) {
       try {
         await fetch('/api/agents/profile-sync', {
           method: 'POST',
@@ -207,13 +237,7 @@ export default function AgentPortal() {
 
     setSession(activeSession);
     setProfile(agentProfile);
-
-    if (agentProfile && agentProfile.listings && agentProfile.listings.length > 0) {
-      setMode('dashboard');
-      return;
-    }
-
-    router.replace('/agent-onboarding/signup');
+    setMode('dashboard');
   }, [router]);
 
   useEffect(() => {
@@ -309,7 +333,7 @@ export default function AgentPortal() {
             effectiveStatus?: 'active' | 'due_soon' | 'expired' | 'inactive';
             daysLeft?: number | null;
             status?: 'active' | 'inactive';
-            source?: 'default' | 'manual' | 'trial' | 'subscription';
+            source?: 'default' | 'manual' | 'trial' | 'promo' | 'subscription';
             startsAt?: string | null;
             endsAt?: string | null;
             updatedAt?: string | null;
@@ -340,6 +364,7 @@ export default function AgentPortal() {
           return;
         }
         setSubscription({
+          planLabel: (payload as any).data?.planLabel || 'Free',
           isActive: Boolean(payload.data.isActive),
           effectiveStatus: payload.data.effectiveStatus || 'active',
           daysLeft: typeof payload.data.daysLeft === 'number' ? payload.data.daysLeft : null,
@@ -378,7 +403,12 @@ export default function AgentPortal() {
     };
 
     void loadSubscription();
-    const intervalId = window.setInterval(loadSubscription, 15000);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+      void loadSubscription();
+    }, 60000);
     const onFocus = () => {
       void loadSubscription();
     };
@@ -420,7 +450,12 @@ export default function AgentPortal() {
     };
 
     void loadBookings();
-    const intervalId = window.setInterval(loadBookings, 12000);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+      void loadBookings();
+    }, 60000);
     return () => {
       window.clearInterval(intervalId);
     };
@@ -445,19 +480,18 @@ export default function AgentPortal() {
         const payload = (await response.json()) as {
           ok?: boolean;
           data?: {
-            listings?: Array<{
-              id: string;
-              externalRef?: string;
-              status: 'active' | 'pending' | 'rejected' | 'draft' | 'booked' | 'halted';
-              haltReason?: string;
-              available?: number;
-              totalRooms?: number;
-            }>;
+            listings?: ResolvedListingStatus[];
+            agentStatus?: AgentModerationState['status'];
+            agentSuspensionReason?: string;
+            agentDeleteRequestedAt?: string;
+            agentDeleteDueAt?: string;
+            agentDeleteReason?: string;
           };
         };
         if (!payload.ok || !payload.data?.listings) {
           return;
         }
+        setResolvedListingStatuses(payload.data.listings);
         const syncedProfile = syncAgentListingStatusesForEmail({
           email: session.email,
           statuses: payload.data.listings,
@@ -465,13 +499,25 @@ export default function AgentPortal() {
         if (syncedProfile) {
           setProfile(syncedProfile);
         }
+        setAgentModeration({
+          status: payload.data.agentStatus || 'active',
+          suspendReason: payload.data.agentSuspensionReason || undefined,
+          deleteRequestedAt: payload.data.agentDeleteRequestedAt || undefined,
+          deleteDueAt: payload.data.agentDeleteDueAt || undefined,
+          deleteReason: payload.data.agentDeleteReason || undefined,
+        });
       } catch {
         // Ignore temporary sync failures.
       }
     };
 
     syncStatuses();
-    const intervalId = window.setInterval(syncStatuses, 12000);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+      void syncStatuses();
+    }, 60000);
     const onFocus = () => {
       void syncStatuses();
     };
@@ -488,6 +534,8 @@ export default function AgentPortal() {
     setSession(null);
     setProfile(null);
     setBookings([]);
+    setAgentModeration(null);
+    setResolvedListingStatuses([]);
     setWizardState(buildOnboardingSeed(null, null, 'full'));
     setMode('onboarding');
   };
@@ -509,6 +557,8 @@ export default function AgentPortal() {
     setSession(null);
     setProfile(null);
     setBookings([]);
+    setAgentModeration(null);
+    setResolvedListingStatuses([]);
     setWizardState(buildOnboardingSeed(null, null, 'full'));
     setMode('onboarding');
     return true;
@@ -715,6 +765,10 @@ export default function AgentPortal() {
   };
 
   const handleOpenDashboard = () => {
+    if (session) {
+      setMode('dashboard');
+      return;
+    }
     void hydrate();
   };
 
@@ -771,17 +825,16 @@ export default function AgentPortal() {
           const syncPayload = (await syncResponse.json()) as {
             ok?: boolean;
             data?: {
-              listings?: Array<{
-                id: string;
-                externalRef?: string;
-                status: 'active' | 'pending' | 'rejected' | 'draft' | 'booked' | 'halted';
-                haltReason?: string;
-                available?: number;
-                totalRooms?: number;
-              }>;
+              listings?: ResolvedListingStatus[];
+              agentStatus?: AgentModerationState['status'];
+              agentSuspensionReason?: string;
+              agentDeleteRequestedAt?: string;
+              agentDeleteDueAt?: string;
+              agentDeleteReason?: string;
             };
           };
           if (syncPayload.ok && syncPayload.data?.listings) {
+            setResolvedListingStatuses(syncPayload.data.listings);
             const syncedProfile = syncAgentListingStatusesForEmail({
               email: activeSessionAfterAction.email,
               statuses: syncPayload.data.listings,
@@ -789,6 +842,13 @@ export default function AgentPortal() {
             if (syncedProfile) {
               setProfile(syncedProfile);
             }
+            setAgentModeration({
+              status: syncPayload.data.agentStatus || 'active',
+              suspendReason: syncPayload.data.agentSuspensionReason || undefined,
+              deleteRequestedAt: syncPayload.data.agentDeleteRequestedAt || undefined,
+              deleteDueAt: syncPayload.data.agentDeleteDueAt || undefined,
+              deleteReason: syncPayload.data.agentDeleteReason || undefined,
+            });
           }
         }
       } catch {
@@ -840,7 +900,8 @@ export default function AgentPortal() {
             effectiveStatus?: 'active' | 'due_soon' | 'expired' | 'inactive';
             daysLeft?: number | null;
             status?: 'active' | 'inactive';
-            source?: 'default' | 'manual' | 'trial' | 'subscription';
+            source?: 'default' | 'manual' | 'trial' | 'promo' | 'subscription';
+            planLabel?: string;
             startsAt?: string | null;
             endsAt?: string | null;
             updatedAt?: string | null;
@@ -857,6 +918,7 @@ export default function AgentPortal() {
                 : null,
             status: refreshedPayload.data.status || 'active',
             source: refreshedPayload.data.source || 'default',
+            planLabel: refreshedPayload.data.planLabel || 'Free',
             startsAt: refreshedPayload.data.startsAt || null,
             endsAt: refreshedPayload.data.endsAt || null,
             updatedAt: refreshedPayload.data.updatedAt || null,
@@ -911,7 +973,8 @@ export default function AgentPortal() {
             effectiveStatus?: 'active' | 'due_soon' | 'expired' | 'inactive';
             daysLeft?: number | null;
             status?: 'active' | 'inactive';
-            source?: 'default' | 'manual' | 'trial' | 'subscription';
+            source?: 'default' | 'manual' | 'trial' | 'promo' | 'subscription';
+            planLabel?: string;
             startsAt?: string | null;
             endsAt?: string | null;
             updatedAt?: string | null;
@@ -928,6 +991,7 @@ export default function AgentPortal() {
                 : null,
             status: refreshedPayload.data.status || 'active',
             source: refreshedPayload.data.source || 'default',
+            planLabel: refreshedPayload.data.planLabel || 'Free',
             startsAt: refreshedPayload.data.startsAt || null,
             endsAt: refreshedPayload.data.endsAt || null,
             updatedAt: refreshedPayload.data.updatedAt || null,
@@ -947,12 +1011,27 @@ export default function AgentPortal() {
     return <div className="min-h-screen bg-slate-50" />;
   }
 
+  if (mode === 'onboarding') {
+    return (
+      <AgentOnboardingWizard
+        key={wizardState.key}
+        initialStep={wizardState.initialStep}
+        minStep={wizardState.minStep}
+        initialData={wizardState.initialData}
+        flow={wizardState.flow}
+        onOpenDashboard={handleOpenDashboard}
+      />
+    );
+  }
+
   if (mode === 'dashboard' && session) {
     return (
       <AgentDashboard
         session={session}
         profile={profile}
         subscription={subscription}
+        agentModeration={agentModeration}
+        resolvedListingStatuses={resolvedListingStatuses}
         onAddListing={handleAddListing}
         onUpdateProfile={handleUpdateProfile}
         onUpdateListing={handleUpdateListing}

@@ -27,9 +27,10 @@ export async function POST(request: NextRequest) {
   const email = payload.email?.trim().toLowerCase() || '';
   const phone = payload.phone?.trim() || '';
   const password = payload.password || '';
-  if (!fullName || !email || !phone || !password) {
+  const contact = email || phone;
+  if (!fullName || !contact || !password) {
     return NextResponse.json(
-      { ok: false, error: 'fullName, email, phone and password are required' },
+      { ok: false, error: 'Full name, email or phone, and password are required' },
       { status: 400 }
     );
   }

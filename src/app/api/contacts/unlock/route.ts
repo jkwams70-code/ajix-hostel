@@ -12,18 +12,13 @@ import {
 
 type UnlockPayload = {
   listingId?: string;
-  clientKey?: string;
   durationDays?: number;
 };
-
-function sanitizeClientKey(value: string): string {
-  return normalizeViewerKey(value).replace(/[^a-z0-9:_-]/g, '').slice(0, 80);
-}
 
 async function resolveViewerKey(
   request: NextRequest,
   payload?: UnlockPayload
-): Promise<string> {
+): Promise<string | null> {
   const studentToken = request.cookies.get(STUDENT_SESSION_COOKIE)?.value || '';
   const studentSecret = getStudentSessionSecret();
   if (studentToken && studentSecret) {
@@ -32,25 +27,15 @@ async function resolveViewerKey(
       return `student:${normalizeViewerKey(studentEmail)}`;
     }
   }
-
-  const rawClientKey =
-    payload?.clientKey?.trim() ||
-    request.headers.get('x-ajix-client-key') ||
-    request.nextUrl.searchParams.get('clientKey') ||
-    '';
-  const clientKey = sanitizeClientKey(rawClientKey);
-  if (clientKey) {
-    return `guest:${clientKey}`;
-  }
-  return '';
+  return null;
 }
 
 export async function GET(request: NextRequest) {
   const viewerKey = await resolveViewerKey(request);
   if (!viewerKey) {
     return NextResponse.json(
-      { ok: true, data: { unlocks: [], viewerKey: null } },
-      { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
+      { ok: false, error: 'Student login required to unlock contacts.' },
+      { status: 401, headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
     );
   }
   const unlocks = await getContactUnlocksForViewer(viewerKey);
@@ -78,7 +63,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        error: 'Sign in as a student or continue as guest before unlocking contacts.',
+        error: 'Student login required to unlock contacts.',
       },
       { status: 401 }
     );
@@ -98,7 +83,7 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json(
-    { ok: true, data: { unlock: granted.unlock } },
+    { ok: true, data: { unlock: (granted as any).unlock } },
     { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
   );
 }

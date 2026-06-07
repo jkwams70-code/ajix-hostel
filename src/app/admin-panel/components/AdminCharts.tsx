@@ -52,18 +52,18 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 
 export default function AdminCharts({ listings, agents }: Props) {
   const listingsBySchool = useMemo(() => {
-    const bySchool = new Map<string, { school: string; listings: number; pending: number }>();
+    const bySchool = new Map<string, { school: string; listings: number; draft: number }>();
     for (const listing of listings) {
       const current = bySchool.get(listing.school) ?? {
         school: listing.school,
         listings: 0,
-        pending: 0,
+        draft: 0,
       };
       if (listing.status === 'active' || listing.status === 'booked') {
         current.listings += 1;
       }
-      if (listing.status === 'pending') {
-        current.pending += 1;
+      if (listing.status === 'draft') {
+        current.draft += 1;
       }
       bySchool.set(listing.school, current);
     }
@@ -98,7 +98,7 @@ export default function AdminCharts({ listings, agents }: Props) {
         <div className="flex items-center justify-between mb-4">
           <div>
             <h3 className="font-display text-base font-bold text-slate-900">Listings by School</h3>
-            <p className="text-xs text-slate-500 mt-0.5">Active vs pending approval</p>
+            <p className="text-xs text-slate-500 mt-0.5">Live vs draft</p>
           </div>
           <span className="text-xs font-semibold bg-violet-50 text-violet-700 px-2.5 py-1 rounded-full">Live</span>
         </div>
@@ -109,7 +109,7 @@ export default function AdminCharts({ listings, agents }: Props) {
             <YAxis tick={{ fontSize: 11, fontFamily: 'DM Sans', fill: '#94a3b8' }} axisLine={false} tickLine={false} />
             <Tooltip content={<CustomTooltip />} />
             <Bar dataKey="listings" name="Active" fill="#6C22B4" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="pending" name="Pending" fill="#F59E0B" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="draft" name="Draft" fill="#F59E0B" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>

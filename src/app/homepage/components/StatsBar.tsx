@@ -3,9 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Building2, Users, GraduationCap, Star } from 'lucide-react';
 
-const ALL_SCHOOLS_FILTER = 'All';
-const SEARCH_DEBOUNCE_MS = 300;
-const STATS_CACHE_KEY = 'ajix_home_stats_cache_v1';
+const STATS_CACHE_KEY = 'ajix_home_stats_cache_v2';
 
 type StatsPayload = {
   totalCatalogListings: number;
@@ -35,9 +33,8 @@ interface StatsBarProps {
   searchQuery: string;
 }
 
-export default function StatsBar({ schoolFilter, searchQuery }: StatsBarProps) {
+export default function StatsBar(_props: StatsBarProps) {
   const [statsData, setStatsData] = useState<StatsPayload>(FALLBACK_STATS);
-  const [debouncedQuery, setDebouncedQuery] = useState('');
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -63,27 +60,11 @@ export default function StatsBar({ schoolFilter, searchQuery }: StatsBarProps) {
   }, []);
 
   useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      setDebouncedQuery(searchQuery.trim());
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-    };
-  }, [searchQuery]);
-
-  useEffect(() => {
     const controller = new AbortController();
 
-    async function loadFilteredStats() {
+    async function loadTotals() {
       try {
-        const params = new URLSearchParams();
-        params.set('school', schoolFilter || ALL_SCHOOLS_FILTER);
-        if (debouncedQuery) {
-          params.set('q', debouncedQuery);
-        }
-
-        const response = await fetch(`/api/stats?${params.toString()}`, {
+        const response = await fetch('/api/stats', {
           signal: controller.signal,
           cache: 'no-store',
         });
@@ -123,12 +104,12 @@ export default function StatsBar({ schoolFilter, searchQuery }: StatsBarProps) {
       }
     }
 
-    loadFilteredStats();
+    loadTotals();
 
     return () => {
       controller.abort();
     };
-  }, [schoolFilter, debouncedQuery]);
+  }, []);
 
   const stats = useMemo(
     () => [

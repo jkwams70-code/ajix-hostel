@@ -7,8 +7,26 @@ import {
   normalizeSchoolList,
   normalizeSchoolName,
 } from '@/lib/listingOptions';
+import {
+  clearAgentAuthAccountDeletion,
+  listAgentAuthAccounts,
+  markAgentAuthAccountDeleted,
+  purgeExpiredAgentAuthAccounts,
+  scheduleAgentAuthAccountDeletion,
+} from '@/server/agentAuthStore';
+import { listAgentProfiles } from '@/server/agentProfileStore';
 import { getStudentAdminSnapshot } from '@/server/studentAuthStore';
-import { isAgentSubscriptionActive } from '@/server/monetizationStore';
+import { listSupportThreadsForUser, upsertAdminSupportNotice } from '@/server/supportStore';
+import {
+  evaluateSubscriptionRecord,
+  getAgentSubscriptionSnapshot,
+  listLatestAgentSubscriptions,
+  listRecentAgentRenewalRequests,
+} from '@/server/monetizationStore';
+import {
+  findAgentPlanByLabel,
+  getAgentPlanCapacity,
+} from '@/lib/monetizationPlans';
 
 export type PublicHostelListing = HostelListing & {
   agentId: string;
@@ -67,7 +85,7 @@ export type PublicAgentProfile = {
   listings: PublicAgentListing[];
 };
 
-export type AdminListingStatus = 'active' | 'pending' | 'rejected' | 'draft' | 'booked' | 'halted';
+export type AdminListingStatus = 'active' | 'pending' | 'rejected' | 'draft' | 'booked' | 'halted' | 'expired';
 export type AdminAgentStatus = 'active' | 'suspended' | 'pending';
 export type AdminActivityType =
   | 'approval'
@@ -138,9 +156,38 @@ export type AdminAgentRecord = {
   listings: number;
   verified: boolean;
   status: AdminAgentStatus;
+  flagged: boolean;
+  flagReason?: string;
+  suspendReason?: string;
+  accountState?: 'active' | 'pending_delete' | 'deleted';
+  deleteRequestedAt?: string;
+  deleteDueAt?: string;
+  deleteReason?: string;
+  deletedAt?: string;
+  purgeAt?: string;
   joinDate: string;
   avgRating: number | null;
   lastActivityAt: string;
+};
+
+export type ArchivedAgentRecord = AdminAgentRecord & {
+  archivedAt: string;
+};
+
+export type ArchivedListingRecord = AdminListingRecord & {
+  archivedAt: string;
+  deletedAgentEmail: string;
+  deletedAgentName: string;
+  deletionReason?: string;
+  purgeAt?: string;
+};
+
+export type ArchivedBookingRecord = AdminBookingRecord & {
+  archivedAt: string;
+  deletedAgentEmail: string;
+  deletedAgentName: string;
+  deletionReason?: string;
+  purgeAt?: string;
 };
 
 export type AdminActivityRecord = {
@@ -176,6 +223,9 @@ type AdminStore = {
   listings: AdminListingRecord[];
   agents: AdminAgentRecord[];
   bookings: AdminBookingRecord[];
+  archivedAgents: ArchivedAgentRecord[];
+  archivedListings: ArchivedListingRecord[];
+  archivedBookings: ArchivedBookingRecord[];
   schools: string[];
   activities: AdminActivityRecord[];
   updatedAt: string;
@@ -260,6 +310,38 @@ type UpdateAgentProfileInput = {
   };
 };
 
+type SyncAgentProfileListingsInput = UpdateAgentProfileInput & {
+  listings: Array<{
+    id: string;
+    createdAt: string;
+    status: 'pending_review' | 'active' | 'draft' | 'halted' | 'rejected' | 'expired' | 'booked';
+    haltReason?: string;
+    availableRooms?: number;
+    totalRoomsSnapshot?: number;
+    listing: {
+      hostelName: string;
+      school: string;
+      address: string;
+      description: string;
+      nearestLandmark: string;
+      distanceToCampus: string;
+      period: string;
+      rules: string[];
+      photos: string[];
+    };
+    rooms: {
+      id: string;
+      type: string;
+      price: string;
+      period: string;
+      capacity: number;
+      totalRooms: number;
+      amenities: string[];
+      photos: string[];
+    }[];
+  }>;
+};
+
 type DeleteAgentListingInput = {
   accountEmail: string;
   listingId: string;
@@ -305,6 +387,37 @@ function clone<T>(value: T): T {
 
 function nowIso(): string {
   return new Date().toISOString();
+}
+
+function addDaysIso(baseIso: string, days: number): string {
+  const date = new Date(baseIso);
+  if (Number.isNaN(date.getTime())) {
+    return baseIso;
+  }
+  date.setDate(date.getDate() + days);
+  return date.toISOString();
+}
+
+function addMonthsIso(baseIso: string, months: number): string {
+  const date = new Date(baseIso);
+  if (Number.isNaN(date.getTime())) {
+    return baseIso;
+  }
+  date.setMonth(date.getMonth() + months);
+  return date.toISOString();
+}
+
+function parseDateOrNull(value: string | null | undefined): number | null {
+  if (!value) {
+    return null;
+  }
+  const parsed = new Date(value).getTime();
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function isAdminHoldReason(value: string | null | undefined): boolean {
+  const reason = String(value || '').trim();
+  return reason === 'Agent suspended by admin' || reason === 'Agent deleted by admin';
 }
 
 function slugify(value: string): string {
@@ -896,7 +1009,16 @@ function recalculateAgents(store: AdminStore) {
         schools: [listing.school],
         listings: listing.status === 'rejected' ? 0 : 1,
         verified: previous?.verified ?? listing.verified,
-        status: previous?.status ?? (listing.status === 'pending' ? 'pending' : 'active'),
+        flagged: previous?.flagged ?? false,
+        flagReason: previous?.flagReason,
+        suspendReason: previous?.suspendReason,
+        accountState: previous?.accountState ?? 'active',
+        deleteRequestedAt: previous?.deleteRequestedAt,
+        deleteDueAt: previous?.deleteDueAt,
+        deleteReason: previous?.deleteReason,
+        deletedAt: previous?.deletedAt,
+        purgeAt: previous?.purgeAt,
+        status: previous?.status ?? 'active',
         joinDate: listing.submittedAt,
         avgRating: ratings.length > 0 ? ratings[0] : null,
         lastActivityAt: listing.updatedAt,
@@ -937,20 +1059,526 @@ function recalculateAgents(store: AdminStore) {
     }
   }
 
-  for (const agent of nextById.values()) {
-    if (agent.status === 'suspended') {
+  for (const agent of previousById.values()) {
+    if (nextById.has(agent.id)) {
       continue;
     }
+    nextById.set(agent.id, {
+      ...agent,
+      schools: Array.isArray(agent.schools) ? [...new Set(agent.schools)] : [],
+    });
+  }
 
-    const hasPendingListing = store.listings.some(
-      (listing) => listing.agentId === agent.id && listing.status === 'pending'
-    );
-    agent.status = hasPendingListing ? 'pending' : 'active';
+  for (const agent of nextById.values()) {
+    if (!agent.status) {
+      agent.status = 'active';
+    }
+    if (!agent.accountState) {
+      agent.accountState = 'active';
+    }
+    if (agent.status !== 'suspended' && agent.status !== 'pending') {
+      agent.suspendReason = undefined;
+    }
   }
 
   store.agents = Array.from(nextById.values()).sort((a, b) =>
     b.lastActivityAt.localeCompare(a.lastActivityAt)
   );
+}
+
+async function syncAuthAgentsIntoStore(store: AdminStore) {
+  const authAccounts = await listAgentAuthAccounts();
+  if (authAccounts.length === 0) {
+    return false;
+  }
+
+  const agentByEmail = new Map(store.agents.map((agent) => [normalizeEmail(agent.email), agent]));
+  let changed = false;
+
+  for (const account of authAccounts) {
+    const normalizedEmail = normalizeEmail(account.email);
+    if (!normalizedEmail) {
+      continue;
+    }
+    if (account.accountState === 'deleted') {
+      continue;
+    }
+
+    const existing = agentByEmail.get(normalizedEmail);
+    if (existing) {
+      if (!existing.name && account.fullName) {
+        existing.name = account.fullName;
+        changed = true;
+      }
+      if (!existing.avatar && account.avatar) {
+        existing.avatar = account.avatar;
+        changed = true;
+      }
+      if (!existing.joinDate && account.createdAt) {
+        existing.joinDate = account.createdAt;
+        changed = true;
+      }
+      const nextAccountState =
+        account.accountState === 'pending_delete' ? 'pending_delete' : 'active';
+      if (existing.accountState !== nextAccountState) {
+        existing.accountState = nextAccountState;
+        changed = true;
+      }
+      const nextDeleteRequestedAt = account.deleteRequestedAt || undefined;
+      const nextDeleteDueAt = account.deleteDueAt || undefined;
+      const nextDeleteReason = account.deleteReason || undefined;
+      const nextDeletedAt = account.deletedAt || undefined;
+      const nextPurgeAt = account.purgeAt || undefined;
+      if (
+        existing.deleteRequestedAt !== nextDeleteRequestedAt ||
+        existing.deleteDueAt !== nextDeleteDueAt ||
+        existing.deleteReason !== nextDeleteReason ||
+        existing.deletedAt !== nextDeletedAt ||
+        existing.purgeAt !== nextPurgeAt
+      ) {
+        existing.deleteRequestedAt = nextDeleteRequestedAt;
+        existing.deleteDueAt = nextDeleteDueAt;
+        existing.deleteReason = nextDeleteReason;
+        existing.deletedAt = nextDeletedAt;
+        existing.purgeAt = nextPurgeAt;
+        changed = true;
+      }
+      continue;
+    }
+
+    const nextAgent: AdminAgentRecord = {
+      id: deriveAgentId(normalizedEmail, normalizedEmail, account.fullName || 'Agent'),
+      name: account.fullName || 'Agent',
+      avatar: account.avatar || undefined,
+      email: normalizedEmail,
+      phone: '',
+      schools: [],
+      listings: 0,
+      verified: false,
+      status: 'pending',
+      flagged: false,
+      joinDate: account.createdAt || nowIso(),
+      avgRating: null,
+      lastActivityAt: account.updatedAt || account.createdAt || nowIso(),
+      accountState: account.accountState === 'pending_delete' ? 'pending_delete' : 'active',
+      deleteRequestedAt: account.deleteRequestedAt || undefined,
+      deleteDueAt: account.deleteDueAt || undefined,
+      deleteReason: account.deleteReason || undefined,
+      deletedAt: account.deletedAt || undefined,
+      purgeAt: account.purgeAt || undefined,
+    };
+
+    store.agents.push(nextAgent);
+    changed = true;
+    pushActivity(
+      store,
+      'new-agent',
+      `New agent registered: ${nextAgent.name}`,
+      'Pending verification'
+    );
+  }
+
+  if (changed) {
+    store.agents.sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+  }
+
+  return changed;
+}
+
+async function syncAgentProfilesIntoStore(store: AdminStore) {
+  const profiles = await listAgentProfiles();
+  if (profiles.length === 0) {
+    return false;
+  }
+
+  let changed = false;
+
+  for (const profile of profiles) {
+    const normalizedEmail = normalizeEmail(profile.email);
+    if (!normalizedEmail) {
+      continue;
+    }
+
+    const agentName = profile.agency?.agencyName?.trim() || profile.fullName?.trim() || 'Agent';
+    const agentPhone = profile.agency?.phone?.trim() || normalizedEmail;
+    const agentId = deriveAgentId(agentPhone, normalizedEmail, agentName);
+    const nextSchools = normalizeSchoolList(profile.agency?.schools || []);
+
+    for (const sourceListing of Array.isArray(profile.listings) ? profile.listings : []) {
+      const roomDetails = normalizeRoomDetails(sourceListing.rooms || []);
+      const totalRooms = roomDetails.reduce((sum, room) => sum + Math.max(0, room.totalRooms), 0);
+      const availableRooms = Math.max(
+        0,
+        Number((sourceListing as { availableRooms?: number }).availableRooms ?? totalRooms) || 0
+      );
+      const nextSchool = normalizeSchoolName(sourceListing.listing?.school || nextSchools[0] || '');
+      const nextLocation =
+        sourceListing.listing?.address?.trim() || profile.agency?.city?.trim() || '';
+      const nextDistance = sourceListing.listing?.distanceToCampus?.trim() || '';
+      const nextName = sourceListing.listing?.hostelName?.trim() || 'Untitled Hostel';
+      const normalizedPhotos = normalizePhotoList(
+        sourceListing.listing?.photos || [],
+        ...roomDetails.map((room) => room.photos)
+      );
+      const nextImage = normalizedPhotos[0] || DEFAULT_IMAGE;
+      const sourceStatus = String(sourceListing.status || '').trim().toLowerCase();
+      const nextStatus: AdminListingStatus =
+        sourceStatus === 'active'
+          ? 'active'
+          : sourceStatus === 'booked'
+            ? 'booked'
+            : sourceStatus === 'halted'
+              ? 'halted'
+              : sourceStatus === 'rejected'
+                ? 'rejected'
+                : sourceStatus === 'expired'
+                  ? 'expired'
+                  : sourceStatus === 'pending_review'
+                    ? 'pending'
+                    : 'draft';
+      const nextTag =
+        nextStatus === 'active'
+          ? 'Live'
+          : nextStatus === 'booked'
+            ? 'Fully Booked'
+            : nextStatus === 'halted'
+              ? 'Halted by Admin'
+              : nextStatus === 'rejected'
+                ? 'Rejected'
+                : nextStatus === 'expired'
+                  ? 'Expired'
+                  : 'Draft';
+      const nextTagColor =
+        nextStatus === 'active'
+          ? 'bg-emerald-500 text-white'
+          : nextStatus === 'booked'
+            ? 'bg-red-500 text-white'
+            : nextStatus === 'halted'
+              ? 'bg-slate-700 text-white'
+              : nextStatus === 'rejected'
+                ? 'bg-rose-500 text-white'
+                : nextStatus === 'expired'
+                  ? 'bg-orange-500 text-white'
+                  : 'bg-slate-500 text-white';
+
+      const existingIndex = store.listings.findIndex(
+        (listing) =>
+          listing.source === 'agent' &&
+          normalizeEmail(listing.agentEmail) === normalizedEmail &&
+          (listing.externalRef === sourceListing.id ||
+            listing.id === sourceListing.id ||
+            (listing.name.toLowerCase() === nextName.toLowerCase() &&
+              normalizeSchoolName(listing.school) === nextSchool &&
+              listing.location.toLowerCase() === nextLocation.toLowerCase()))
+      );
+
+      const nextListing: AdminListingRecord = {
+        id: existingIndex >= 0 ? store.listings[existingIndex].id : sourceListing.id,
+        name: nextName,
+        school: nextSchool,
+        location: nextLocation,
+        distance: nextDistance,
+        price: `GHS ${roomDetails[0]?.price || '0'}`,
+        period: normalizePricePeriod(
+          roomDetails[0]?.period || sourceListing.listing?.period || DEFAULT_PRICE_PERIOD
+        ),
+        rating: existingIndex >= 0 ? store.listings[existingIndex].rating : null,
+        reviewCount: existingIndex >= 0 ? store.listings[existingIndex].reviewCount : 0,
+        roomTypes: roomDetails.map((room) => room.type),
+        amenities: Array.from(new Set(roomDetails.flatMap((room) => room.amenities).filter(Boolean))),
+        rules: normalizeRulesList(sourceListing.listing?.rules || []),
+        roomDetails,
+        available: availableRooms,
+        totalRooms,
+        verified: existingIndex >= 0 ? store.listings[existingIndex].verified : false,
+        status: nextStatus,
+        haltReason: nextStatus === 'halted' ? sourceListing.haltReason?.trim() || undefined : undefined,
+        flagged: existingIndex >= 0 ? store.listings[existingIndex].flagged : false,
+        source: 'agent',
+        externalRef: sourceListing.id,
+        submittedAt:
+          sourceListing.createdAt || (existingIndex >= 0 ? store.listings[existingIndex].submittedAt : nowIso()),
+        updatedAt: nowIso(),
+        image: nextImage,
+        photos: normalizedPhotos.length > 0 ? normalizedPhotos : [nextImage],
+        imageAlt: nextName,
+        tag: nextTag,
+        tagColor: nextTagColor,
+        agentId,
+        agentName,
+        agentAvatar: profile.avatar || undefined,
+        agentPhone,
+        agentWhatsApp: profile.agency?.whatsapp?.trim() || agentPhone,
+        agentEmail: normalizedEmail,
+      };
+
+      if (existingIndex >= 0) {
+        store.listings[existingIndex] = {
+          ...store.listings[existingIndex],
+          ...nextListing,
+          id: store.listings[existingIndex].id,
+        };
+      } else {
+        store.listings.unshift(nextListing);
+      }
+      changed = true;
+    }
+
+    if (nextSchools.length > 0) {
+      for (const school of nextSchools) {
+        if (!store.schools.includes(school)) {
+          store.schools.push(school);
+          changed = true;
+        }
+      }
+    }
+  }
+
+  if (changed) {
+    normalizeStoreSchools(store);
+    recalculateAgents(store);
+  }
+
+  return changed;
+}
+
+function appendArchivedAgent(
+  store: AdminStore,
+  agent: AdminAgentRecord,
+  archivedAt: string
+) {
+  store.archivedAgents.unshift({
+    ...agent,
+    archivedAt,
+    accountState: 'deleted',
+    deletedAt: archivedAt,
+  });
+}
+
+function appendArchivedListings(
+  store: AdminStore,
+  listings: AdminListingRecord[],
+  payload: {
+    archivedAt: string;
+    deletedAgentEmail: string;
+    deletedAgentName: string;
+    deletionReason?: string;
+  }
+) {
+  if (listings.length === 0) {
+    return;
+  }
+
+  store.archivedListings.unshift(
+    ...listings.map((listing) => ({
+      ...listing,
+      archivedAt: payload.archivedAt,
+      deletedAgentEmail: payload.deletedAgentEmail,
+      deletedAgentName: payload.deletedAgentName,
+      deletionReason: payload.deletionReason,
+    }))
+  );
+}
+
+function appendArchivedBookings(
+  store: AdminStore,
+  bookings: AdminBookingRecord[],
+  payload: {
+    archivedAt: string;
+    deletedAgentEmail: string;
+    deletedAgentName: string;
+    deletionReason?: string;
+  }
+) {
+  if (bookings.length === 0) {
+    return;
+  }
+
+  store.archivedBookings.unshift(
+    ...bookings.map((booking) => ({
+      ...booking,
+      archivedAt: payload.archivedAt,
+      deletedAgentEmail: payload.deletedAgentEmail,
+      deletedAgentName: payload.deletedAgentName,
+      deletionReason: payload.deletionReason,
+    }))
+  );
+}
+
+async function processPendingAgentDeletions(store: AdminStore) {
+  const authAccounts = await listAgentAuthAccounts();
+  if (authAccounts.length === 0) {
+    return false;
+  }
+
+  const nowMs = Date.now();
+  const dueAccounts = authAccounts.filter((account) => {
+    if (account.accountState !== 'pending_delete') {
+      return false;
+    }
+    const dueMs = parseDateOrNull(account.deleteDueAt);
+    return dueMs !== null && dueMs <= nowMs;
+  });
+
+  let changed = false;
+  let currentAgents = [...store.agents];
+  let currentListings = [...store.listings];
+  let currentBookings = [...store.bookings];
+
+  if (dueAccounts.length > 0) {
+    for (const account of dueAccounts) {
+      const normalizedEmail = normalizeEmail(account.email);
+      const agentIndex = currentAgents.findIndex((agent) => normalizeEmail(agent.email) === normalizedEmail);
+      const archivedAt = nowIso();
+      const deletionReason = account.deleteReason || 'Agent deleted by admin';
+
+      const agentRecord =
+        agentIndex >= 0
+          ? currentAgents[agentIndex]
+          : store.agents.find((agent) => normalizeEmail(agent.email) === normalizedEmail) || null;
+
+      if (agentRecord) {
+        appendArchivedAgent(store, agentRecord, archivedAt);
+      }
+
+      const agentListings = currentListings.filter(
+        (listing) => listing.source === 'agent' && normalizeEmail(listing.agentEmail) === normalizedEmail
+      );
+      appendArchivedListings(store, agentListings, {
+        archivedAt,
+        deletedAgentEmail: account.email,
+        deletedAgentName: agentRecord?.name || account.fullName,
+        deletionReason,
+      });
+      currentListings = currentListings.filter(
+        (listing) =>
+          !(listing.source === 'agent' && normalizeEmail(listing.agentEmail) === normalizedEmail)
+      );
+
+      const agentBookings = currentBookings.filter(
+        (booking) => normalizeEmail(booking.agentEmail) === normalizedEmail
+      );
+      appendArchivedBookings(store, agentBookings, {
+        archivedAt,
+        deletedAgentEmail: account.email,
+        deletedAgentName: agentRecord?.name || account.fullName,
+        deletionReason,
+      });
+      currentBookings = currentBookings.filter(
+        (booking) => normalizeEmail(booking.agentEmail) !== normalizedEmail
+      );
+
+      if (agentIndex >= 0) {
+        currentAgents.splice(agentIndex, 1);
+      }
+
+      await markAgentAuthAccountDeleted(account.email);
+      pushActivity(
+        store,
+        'agent-update',
+        `${agentRecord?.name || account.fullName} moved to archive`,
+        `Archived agent, hostels, and bookings after the 24-hour deletion window`
+      );
+      changed = true;
+    }
+
+    if (changed) {
+      store.agents = currentAgents;
+      store.listings = currentListings;
+      store.bookings = currentBookings;
+      return true;
+    }
+  }
+
+  return changed;
+}
+
+export async function upsertPendingAgentVerification(input: {
+  accountEmail: string;
+  fullName: string;
+  avatar?: string;
+  agency: {
+    agencyName: string;
+    phone: string;
+    whatsapp: string;
+    bio: string;
+    schools: string[];
+    city: string;
+  };
+}) {
+  const normalizedEmail = normalizeEmail(input.accountEmail);
+  if (!normalizedEmail) {
+    return false;
+  }
+
+  const now = nowIso();
+  const nextName = input.fullName.trim() || 'Agent';
+  const nextAvatar = input.avatar?.trim() || undefined;
+  const nextPhone = input.agency.phone.trim();
+  const nextSchools = normalizeSchoolList(input.agency.schools);
+  const nextId = deriveAgentId(nextPhone || normalizedEmail, normalizedEmail, nextName);
+
+  await mutateStore((store) => {
+    const emailIndex = store.agents.findIndex((agent) => normalizeEmail(agent.email) === normalizedEmail);
+    const existing =
+      emailIndex >= 0
+        ? store.agents[emailIndex]
+        : store.agents.find((agent) => agent.id === nextId) || null;
+
+    const nextAgent: AdminAgentRecord = existing
+      ? {
+          ...existing,
+          id: existing.id || nextId,
+          name: nextName || existing.name || 'Agent',
+          avatar: nextAvatar || existing.avatar,
+          email: normalizedEmail,
+          phone: nextPhone || existing.phone || normalizedEmail,
+          schools: Array.from(new Set([...(existing.schools || []), ...nextSchools])).sort((a, b) =>
+            a.localeCompare(b)
+          ),
+          verified: Boolean(existing.verified),
+          status: existing.status || 'pending',
+          lastActivityAt: now,
+        }
+      : {
+          id: nextId,
+          name: nextName,
+          avatar: nextAvatar,
+          email: normalizedEmail,
+          phone: nextPhone || normalizedEmail,
+          schools: [...nextSchools].sort((a, b) => a.localeCompare(b)),
+          listings: 0,
+          verified: false,
+          status: 'pending',
+          flagged: false,
+          joinDate: now,
+          avgRating: null,
+          lastActivityAt: now,
+        };
+
+    if (emailIndex >= 0) {
+      store.agents[emailIndex] = nextAgent;
+    } else if (existing) {
+      const existingIndex = store.agents.findIndex((agent) => agent.id === existing.id);
+      if (existingIndex >= 0) {
+        store.agents[existingIndex] = nextAgent;
+      } else {
+        store.agents.push(nextAgent);
+      }
+    } else {
+      store.agents.push(nextAgent);
+      pushActivity(
+        store,
+        'new-agent',
+        `New agent submitted profile: ${nextAgent.name}`,
+        'Pending verification'
+      );
+    }
+
+    store.agents.sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+  });
+
+  return true;
 }
 
 function pushActivity(
@@ -983,6 +1611,9 @@ function createInitialStore(): AdminStore {
     listings,
     agents: [],
     bookings: [],
+    archivedAgents: [],
+    archivedListings: [],
+    archivedBookings: [],
     schools,
     activities: [],
     updatedAt: nowIso(),
@@ -1008,6 +1639,10 @@ async function persistStore(store: AdminStore) {
 
 async function loadStore(): Promise<AdminStore> {
   if (cache) {
+    const didProcessDeletions = await processPendingAgentDeletions(cache);
+    if (didProcessDeletions) {
+      await persistStore(cache);
+    }
     return cache;
   }
 
@@ -1020,25 +1655,79 @@ async function loadStore(): Promise<AdminStore> {
     if (!Array.isArray(parsed.bookings)) {
       parsed.bookings = [];
     }
+    if (!Array.isArray(parsed.archivedAgents)) {
+      parsed.archivedAgents = [];
+    }
+    if (!Array.isArray(parsed.archivedListings)) {
+      parsed.archivedListings = [];
+    }
+    if (!Array.isArray(parsed.archivedBookings)) {
+      parsed.archivedBookings = [];
+    }
+    parsed.agents = parsed.agents.map((agent) => ({
+      ...agent,
+      flagged: Boolean((agent as Partial<AdminAgentRecord>).flagged),
+      flagReason:
+        typeof (agent as Partial<AdminAgentRecord>).flagReason === 'string'
+          ? (agent as Partial<AdminAgentRecord>).flagReason?.trim() || undefined
+          : undefined,
+      suspendReason:
+        typeof (agent as Partial<AdminAgentRecord>).suspendReason === 'string'
+          ? (agent as Partial<AdminAgentRecord>).suspendReason?.trim() || undefined
+          : undefined,
+      accountState:
+        (agent as Partial<AdminAgentRecord>).accountState === 'deleted' ||
+        (agent as Partial<AdminAgentRecord>).accountState === 'pending_delete'
+          ? (agent as Partial<AdminAgentRecord>).accountState
+          : 'active',
+      deleteRequestedAt:
+        typeof (agent as Partial<AdminAgentRecord>).deleteRequestedAt === 'string'
+          ? (agent as Partial<AdminAgentRecord>).deleteRequestedAt?.trim() || undefined
+          : undefined,
+      deleteDueAt:
+        typeof (agent as Partial<AdminAgentRecord>).deleteDueAt === 'string'
+          ? (agent as Partial<AdminAgentRecord>).deleteDueAt?.trim() || undefined
+          : undefined,
+      deleteReason:
+        typeof (agent as Partial<AdminAgentRecord>).deleteReason === 'string'
+          ? (agent as Partial<AdminAgentRecord>).deleteReason?.trim() || undefined
+          : undefined,
+      deletedAt:
+        typeof (agent as Partial<AdminAgentRecord>).deletedAt === 'string'
+          ? (agent as Partial<AdminAgentRecord>).deletedAt?.trim() || undefined
+          : undefined,
+      purgeAt:
+        typeof (agent as Partial<AdminAgentRecord>).purgeAt === 'string'
+          ? (agent as Partial<AdminAgentRecord>).purgeAt?.trim() || undefined
+          : undefined,
+    }));
 
     const didMigratePhotos = migrateListingPhotos(parsed);
     const didMigrateMetadata = migrateListingMetadata(parsed);
     const didMigrateCatalogStatuses = migrateCatalogListingStatuses(parsed);
     const didMigrateAgentDuplicates = migrateAgentDuplicateListings(parsed);
     const didNormalizeSchools = normalizeStoreSchools(parsed);
+    const didProcessDeletions = await processPendingAgentDeletions(parsed);
+    const didSyncAuthAgents = await syncAuthAgentsIntoStore(parsed);
+    const didSyncAgentProfiles = await syncAgentProfilesIntoStore(parsed);
     cache = parsed;
     if (
       didMigratePhotos ||
       didMigrateMetadata ||
       didMigrateCatalogStatuses ||
       didMigrateAgentDuplicates ||
-      didNormalizeSchools
+      didNormalizeSchools ||
+      didProcessDeletions ||
+      didSyncAuthAgents ||
+      didSyncAgentProfiles
     ) {
       await persistStore(parsed);
     }
     return cache;
   } catch {
     const initial = createInitialStore();
+    await syncAuthAgentsIntoStore(initial);
+    await syncAgentProfilesIntoStore(initial);
     cache = initial;
     await persistStore(initial);
     return initial;
@@ -1048,6 +1737,7 @@ async function loadStore(): Promise<AdminStore> {
 async function mutateStore(mutator: (store: AdminStore) => void | Promise<void>) {
   const store = await loadStore();
   await mutator(store);
+  await processPendingAgentDeletions(store);
   migrateListingMetadata(store);
   migrateCatalogListingStatuses(store);
   migrateAgentDuplicateListings(store);
@@ -1143,12 +1833,407 @@ function toPublicAgentListing(listing: AdminListingRecord): PublicAgentListing {
   };
 }
 
+type LiveAgentSubscriptionState = {
+  status: 'active' | 'pending' | 'expired' | 'free';
+  tier: 'Free' | 'Pro' | 'Plus' | 'Elite' | 'Unlimited';
+  planLabel: string | null;
+  endsAt: string | null;
+  requestStatus: string | null;
+  capacity: number;
+  activeListings: number;
+  remainingSlots: number;
+};
+
+function normalizeAgentTierLabel(planLabel: string | null | undefined): LiveAgentSubscriptionState['tier'] {
+  const text = String(planLabel || '').trim().toLowerCase();
+  if (text.includes('unlimited')) {
+    return 'Unlimited';
+  }
+  if (text.includes('elite')) {
+    return 'Elite';
+  }
+  if (text.includes('plus')) {
+    return 'Plus';
+  }
+  if (text.includes('pro')) {
+    return 'Pro';
+  }
+  return 'Free';
+}
+
+function getSubscriptionTierPriority(planLabel: string | null | undefined): number {
+  const tier = normalizeAgentTierLabel(planLabel);
+  switch (tier) {
+    case 'Unlimited':
+      return 40;
+    case 'Elite':
+      return 30;
+    case 'Plus':
+      return 20;
+    case 'Pro':
+      return 10;
+    default:
+      return 0;
+  }
+}
+
+function chooseBestSubscriptionRecord(
+  records: Array<NonNullable<Awaited<ReturnType<typeof listLatestAgentSubscriptions>>[number]> | null | undefined>
+) {
+  return (
+      records
+      .filter((record): record is NonNullable<typeof record> => Boolean(record))
+      .sort((a, b) => {
+        const aEvaluation = evaluateSubscriptionRecord(a);
+        const bEvaluation = evaluateSubscriptionRecord(b);
+        const aStatusScore = aEvaluation.isActive ? 3 : aEvaluation.effectiveStatus === 'expired' ? 2 : 1;
+        const bStatusScore = bEvaluation.isActive ? 3 : bEvaluation.effectiveStatus === 'expired' ? 2 : 1;
+        if (aStatusScore !== bStatusScore) {
+          return bStatusScore - aStatusScore;
+        }
+
+        const sourceRank = (source: string | undefined) => {
+          switch ((source || '').toLowerCase()) {
+            case 'subscription':
+              return 3;
+            case 'trial':
+            case 'promo':
+              return 2;
+            case 'manual':
+            case 'default':
+              return 1;
+            default:
+              return 0;
+          }
+        };
+        const aSourceScore = sourceRank(a.source);
+        const bSourceScore = sourceRank(b.source);
+        if (aSourceScore !== bSourceScore) {
+          return bSourceScore - aSourceScore;
+        }
+
+        const aTierScore = getSubscriptionTierPriority(a.planLabel);
+        const bTierScore = getSubscriptionTierPriority(b.planLabel);
+        if (aTierScore !== bTierScore) {
+          return bTierScore - aTierScore;
+        }
+        return new Date(b.updatedAt || b.startsAt).getTime() - new Date(a.updatedAt || a.startsAt).getTime();
+      })[0] || null
+  );
+}
+
+function chooseBestRenewalRequest(
+  records: Array<NonNullable<Awaited<ReturnType<typeof listRecentAgentRenewalRequests>>[number]> | null | undefined>
+) {
+  const requestScore: Record<string, number> = {
+    pending: 4,
+    accepted: 3,
+    transaction_submitted: 2,
+    activated: 1,
+    rejected: 0,
+  };
+
+  return (
+    records
+      .filter((record): record is NonNullable<typeof record> => Boolean(record))
+      .sort((a, b) => {
+        const aScore = requestScore[a.status] ?? 0;
+        const bScore = requestScore[b.status] ?? 0;
+        if (aScore !== bScore) {
+          return bScore - aScore;
+        }
+        return new Date(b.updatedAt || b.submittedAt).getTime() - new Date(a.updatedAt || a.submittedAt).getTime();
+      })[0] || null
+  );
+}
+
+function buildAgentLookupKeys(agent: Pick<AdminAgentRecord, 'id' | 'email' | 'phone'>) {
+  const keys = new Set<string>();
+  const normalizedId = String(agent.id || '').trim();
+  if (normalizedId) {
+    keys.add(normalizedId);
+  }
+
+  const normalizedEmail = normalizeEmail(agent.email || '');
+  if (normalizedEmail) {
+    keys.add(`agent-${slugify(normalizedEmail)}`);
+  }
+
+  const phoneDigits = normalizePhoneDigits(agent.phone || '');
+  if (phoneDigits) {
+    keys.add(`agent-${phoneDigits.slice(-10)}`);
+  }
+
+  return Array.from(keys);
+}
+
+async function buildLiveAgentSubscriptionStateMap(
+  agents: Array<Pick<AdminAgentRecord, 'id' | 'email' | 'phone'>>,
+  listings: AdminListingRecord[]
+) {
+  const uniqueAgents = agents.filter((agent) => Boolean(agent.id));
+  if (uniqueAgents.length === 0) {
+    return new Map<string, LiveAgentSubscriptionState>();
+  }
+
+  const [subscriptions, renewalRequests] = await Promise.all([
+    listLatestAgentSubscriptions(),
+    listRecentAgentRenewalRequests(),
+  ]);
+
+  const latestSubscriptionByAgentId = new Map<string, (typeof subscriptions)[number]>();
+  subscriptions
+    .slice()
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .forEach((entry) => {
+      if (!latestSubscriptionByAgentId.has(entry.agentId)) {
+        latestSubscriptionByAgentId.set(entry.agentId, entry);
+      }
+    });
+
+  const latestRequestByAgentId = new Map<string, (typeof renewalRequests)[number]>();
+  renewalRequests
+    .slice()
+    .sort((a, b) => {
+      const aTime = new Date(a.updatedAt || a.submittedAt).getTime();
+      const bTime = new Date(b.updatedAt || b.submittedAt).getTime();
+      return bTime - aTime;
+    })
+    .forEach((entry) => {
+      if (!latestRequestByAgentId.has(entry.agentId)) {
+        latestRequestByAgentId.set(entry.agentId, entry);
+      }
+    });
+
+  const inProcessStatuses = new Set(['pending', 'accepted', 'transaction_submitted']);
+  const stateByAgentId = new Map<string, LiveAgentSubscriptionState>();
+  const activeListingCounts = new Map<string, number>();
+  listings.forEach((listing) => {
+    if (listing.source !== 'agent') {
+      return;
+    }
+    if (listing.status !== 'active' && listing.status !== 'booked') {
+      return;
+    }
+    activeListingCounts.set(listing.agentId, (activeListingCounts.get(listing.agentId) || 0) + 1);
+  });
+
+  uniqueAgents.forEach((agent) => {
+    const lookupKeys = buildAgentLookupKeys(agent);
+    const matchingSubscriptions = lookupKeys.map((key) => latestSubscriptionByAgentId.get(key) || null);
+    const matchingRequests = lookupKeys.map((key) => latestRequestByAgentId.get(key) || null);
+    const paidSubscription = chooseBestSubscriptionRecord(
+      matchingSubscriptions.filter((record) => {
+        if (!record) {
+          return false;
+        }
+        const tier = normalizeAgentTierLabel(record.planLabel || null);
+        return tier !== 'Free' || record.source === 'subscription' || record.source === 'trial' || record.source === 'promo';
+      })
+    );
+    const subscription =
+      paidSubscription ||
+      chooseBestSubscriptionRecord(matchingSubscriptions);
+    const request = chooseBestRenewalRequest(matchingRequests);
+    const activatedRequest =
+      matchingRequests
+        .filter((record): record is NonNullable<typeof record> => record !== null && record.status === 'activated')
+        .sort((a, b) => new Date(b.updatedAt || b.submittedAt).getTime() - new Date(a.updatedAt || a.submittedAt).getTime())[0] || null;
+    const evaluation = evaluateSubscriptionRecord(subscription);
+    const requestStatus = activatedRequest?.status || request?.status || null;
+    const requestInProcess =
+      requestStatus === 'pending' ||
+      requestStatus === 'accepted' ||
+      requestStatus === 'transaction_submitted';
+    const planLabel = String(
+      (subscription && normalizeAgentTierLabel(subscription.planLabel) !== 'Free'
+        ? subscription.planLabel
+        : activatedRequest?.planLabel || subscription?.planLabel || request?.planLabel || '')
+    ).trim() || null;
+    const normalizedTier = normalizeAgentTierLabel(planLabel);
+    const tier = normalizedTier;
+    let status: LiveAgentSubscriptionState['status'] = 'free';
+    if ((subscription?.status === 'active' && evaluation.isActive && normalizedTier !== 'Free') || activatedRequest) {
+      status = 'active';
+    } else if (requestInProcess) {
+      status = 'pending';
+    } else if (subscription?.status === 'active' && evaluation.effectiveStatus === 'expired') {
+      status = 'expired';
+    }
+
+    const capacity = status === 'active' ? getAgentPlanCapacity(tier.toLowerCase()) : 0;
+    const activeListings = activeListingCounts.get(agent.id) || 0;
+    const remainingSlots = Math.max(0, capacity - activeListings);
+
+    stateByAgentId.set(agent.id, {
+      status,
+      tier,
+      planLabel,
+      endsAt: subscription?.endsAt || null,
+      requestStatus,
+      capacity,
+      activeListings,
+      remainingSlots,
+    });
+  });
+
+  return stateByAgentId;
+}
+
+function deriveLiveListingStatus(
+  listing: AdminListingRecord,
+  subscriptionState: LiveAgentSubscriptionState | undefined
+): AdminListingStatus {
+  if (listing.status === 'halted' || listing.status === 'rejected') {
+    return listing.status;
+  }
+
+  if (listing.source !== 'agent') {
+    return listing.status;
+  }
+
+  if (listing.status === 'active' && listing.available <= 0) {
+    return 'booked';
+  }
+
+  if (subscriptionState?.status === 'active') {
+    return listing.available <= 0 ? 'booked' : 'active';
+  }
+
+  const requestInProcess =
+    subscriptionState?.requestStatus === 'pending' ||
+    subscriptionState?.requestStatus === 'accepted' ||
+    subscriptionState?.requestStatus === 'transaction_submitted';
+
+  if (requestInProcess) {
+    return 'draft';
+  }
+
+  if (subscriptionState?.status === 'expired') {
+    return 'expired';
+  }
+
+  return 'draft';
+}
+
+async function buildLiveListingSnapshot(store: { listings: AdminListingRecord[]; agents: AdminAgentRecord[] }) {
+  const subscriptionStateByAgentId = await buildLiveAgentSubscriptionStateMap(store.agents, store.listings);
+  const agentStatusById = new Map(store.agents.map((agent) => [agent.id, agent.status]));
+  const groupedListings = new Map<string, AdminListingRecord[]>();
+  store.listings.forEach((listing) => {
+    const bucket = groupedListings.get(listing.agentId) || [];
+    bucket.push(listing);
+    groupedListings.set(listing.agentId, bucket);
+  });
+
+  const nextListings: AdminListingRecord[] = [];
+
+  for (const [agentId, listings] of groupedListings.entries()) {
+    const subscriptionState = subscriptionStateByAgentId.get(agentId);
+    const agentStatus = agentStatusById.get(agentId) || 'active';
+    const orderedListings = [...listings].sort((left, right) => {
+      const leftTime = new Date(left.submittedAt || left.updatedAt).getTime();
+      const rightTime = new Date(right.submittedAt || right.updatedAt).getTime();
+      if (leftTime !== rightTime) {
+        return leftTime - rightTime;
+      }
+
+      const leftUpdated = new Date(left.updatedAt || left.submittedAt).getTime();
+      const rightUpdated = new Date(right.updatedAt || right.submittedAt).getTime();
+      if (leftUpdated !== rightUpdated) {
+        return leftUpdated - rightUpdated;
+      }
+
+      return String(left.id || '').localeCompare(String(right.id || ''));
+    });
+
+    let activeSlotsUsed = 0;
+    const maxActiveSlots =
+      subscriptionState?.status === 'active' && agentStatus === 'active'
+        ? Math.max(0, subscriptionState.capacity || 0)
+        : 0;
+
+    for (const listing of orderedListings) {
+      const nextListing = {
+        ...listing,
+      } as AdminListingRecord;
+
+      let nextStatus: AdminListingStatus = listing.status;
+      const suspendedByAdmin = listing.status === 'halted' && isAdminHoldReason(listing.haltReason);
+      if (agentStatus === 'suspended' && listing.source === 'agent') {
+        if (listing.status === 'active' || listing.status === 'booked') {
+          nextStatus = 'halted';
+        } else if (suspendedByAdmin) {
+          nextStatus = 'halted';
+        } else {
+          nextStatus = listing.status;
+        }
+      } else if (listing.status === 'rejected') {
+        nextStatus = listing.status;
+      } else if (listing.status === 'halted' && !suspendedByAdmin) {
+        nextStatus = listing.status;
+      } else if (listing.source !== 'agent') {
+        nextStatus = listing.status;
+      } else if (subscriptionState?.status === 'expired') {
+        nextStatus = 'expired';
+      } else if (subscriptionState?.status === 'active' && activeSlotsUsed < maxActiveSlots) {
+        nextStatus = listing.available <= 0 ? 'booked' : 'active';
+        activeSlotsUsed += 1;
+      } else {
+        nextStatus = 'draft';
+      }
+
+      nextListing.status = nextStatus;
+
+      if (nextStatus === 'halted') {
+        nextListing.tag = 'Halted by Admin';
+        nextListing.tagColor = 'bg-slate-700 text-white';
+        nextListing.haltReason = listing.haltReason || 'Temporarily halted by admin';
+      } else if (nextStatus === 'rejected') {
+        nextListing.tag = 'Rejected';
+        nextListing.tagColor = 'bg-red-500 text-white';
+      } else if (nextStatus === 'expired') {
+        nextListing.tag = 'Expired';
+        nextListing.tagColor = 'bg-orange-500 text-white';
+        nextListing.haltReason = undefined;
+      } else if (nextStatus === 'draft') {
+        nextListing.tag = 'Draft';
+        nextListing.tagColor = 'bg-slate-500 text-white';
+        nextListing.haltReason = undefined;
+      } else if (nextStatus === 'active' || nextStatus === 'booked') {
+        nextListing.haltReason = undefined;
+        if (nextStatus === 'booked') {
+          nextListing.tag = 'Fully Booked';
+          nextListing.tagColor = 'bg-red-500 text-white';
+        } else if (
+          !nextListing.tag ||
+          nextListing.tag === 'Rejected' ||
+          nextListing.tag === 'Halted by Admin' ||
+          nextListing.tag === 'Expired' ||
+          nextListing.tag === 'Draft'
+        ) {
+          nextListing.tag = nextListing.source === 'agent' ? 'New Listing' : null;
+          nextListing.tagColor = nextListing.tag ? 'bg-blue-500 text-white' : '';
+        }
+      }
+
+      nextListings.push(nextListing);
+    }
+  }
+
+  return nextListings.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
 export async function getDashboardSnapshot() {
   const store = await loadStore();
   const studentOverview = await getStudentAdminSnapshot();
+  const listings = await buildLiveListingSnapshot(store);
   return clone({
-    listings: store.listings,
+    listings,
     agents: store.agents,
+    archivedAgents: store.archivedAgents,
+    archivedListings: store.archivedListings,
+    archivedBookings: store.archivedBookings,
     bookings: store.bookings,
     studentOverview,
     schools: store.schools,
@@ -1159,18 +2244,25 @@ export async function getDashboardSnapshot() {
 
 export async function getPublicHostelsSnapshot() {
   const store = await loadStore();
-  const publicCandidates = store.listings.filter(
-    (listing) => listing.status === 'active' || listing.status === 'booked'
-  );
-  const visibilityChecks = await Promise.all(
-    publicCandidates.map(async (listing) => ({
-      listing,
-      subscriptionActive: await isAgentSubscriptionActive(listing.agentId),
-    }))
-  );
-  return visibilityChecks
-    .filter((entry) => entry.subscriptionActive)
-    .map((entry) => toPublicListing(entry.listing));
+  const liveListings = await buildLiveListingSnapshot(store);
+  return liveListings
+    .filter((listing) => listing.status === 'active')
+    .map((listing) => toPublicListing(listing));
+}
+
+export async function getPublicHostelsReport() {
+  const store = await loadStore();
+  const liveListings = await buildLiveListingSnapshot(store);
+  const totalCandidates = liveListings.length;
+  const visible = liveListings.filter((listing) => listing.status === 'active').map((listing) => toPublicListing(listing));
+  const hidden = liveListings.filter((listing) => listing.status !== 'active').map((listing) => toPublicListing(listing));
+  return {
+    items: visible,
+    totalCandidates,
+    visibleCount: visible.length,
+    hiddenCount: hidden.length,
+    hiddenListings: hidden,
+  };
 }
 
 export async function getPublicAgentProfile(agentId: string) {
@@ -1185,23 +2277,10 @@ export async function getPublicAgentProfile(agentId: string) {
     return null;
   }
 
-  const visibleByStatus = store.listings
-    .filter(
-      (listing) =>
-        listing.agentId === normalizedId &&
-        (listing.status === 'active' || listing.status === 'booked')
-    )
+  const visibleByStatus = (await buildLiveListingSnapshot(store))
+    .filter((listing) => listing.agentId === normalizedId && listing.status === 'active')
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const publicListings = (
-    await Promise.all(
-      visibleByStatus.map(async (listing) => ({
-        listing,
-        subscriptionActive: await isAgentSubscriptionActive(listing.agentId),
-      }))
-    )
-  )
-    .filter((entry) => entry.subscriptionActive)
-    .map((entry) => entry.listing);
+  const publicListings = visibleByStatus;
 
   const ratings = publicListings
     .map((listing) => listing.rating)
@@ -1258,8 +2337,61 @@ export async function addSchool(name: string) {
   return created;
 }
 
+export async function getAgentNoticeTarget(agentIdInput: string) {
+  const agentId = String(agentIdInput || '').trim();
+  if (!agentId) {
+    return null;
+  }
+
+  const store = await loadStore();
+  const agent = store.agents.find((item) => item.id === agentId);
+  if (!agent) {
+    return null;
+  }
+
+  const email = String(agent.email || '').trim();
+  const name = String(agent.name || '').trim();
+  if (!email || !name) {
+    return null;
+  }
+
+  return { email, name };
+}
+
+async function sendAgentNotice(
+  owner: { email: string; name: string } | null | undefined,
+  subject: string,
+  message: string
+) {
+  const email = String(owner?.email || '').trim();
+  const name = String(owner?.name || '').trim();
+  if (!email || !name) {
+    return;
+  }
+
+  try {
+    await upsertAdminSupportNotice({
+      ownerRole: 'agent',
+      ownerKey: email,
+      ownerName: name,
+      subject,
+      message,
+    });
+  } catch {
+    // Best effort only.
+  }
+}
+
 export async function setListingStatus(id: string, status: AdminListingStatus, reason?: string) {
   let found = false;
+  let notice:
+    | {
+        email: string;
+        name: string;
+        subject: string;
+        message: string;
+      }
+    | null = null;
 
   await mutateStore((store) => {
     const listing = store.listings.find((item) => item.id === id);
@@ -1278,10 +2410,6 @@ export async function setListingStatus(id: string, status: AdminListingStatus, r
     if (status === 'rejected') {
       listing.tag = 'Rejected';
       listing.tagColor = 'bg-red-500 text-white';
-      listing.haltReason = undefined;
-    } else if (status === 'pending') {
-      listing.tag = 'Pending Review';
-      listing.tagColor = 'bg-amber-500 text-white';
       listing.haltReason = undefined;
     } else if (status === 'halted') {
       const normalizedReason = (reason || '').trim();
@@ -1306,8 +2434,20 @@ export async function setListingStatus(id: string, status: AdminListingStatus, r
 
     if (status === 'active' || status === 'booked') {
       pushActivity(store, 'approval', `${listing.name} approved`, `School: ${listing.school}`);
+      notice = {
+        email: listing.agentEmail,
+        name: listing.agentName,
+        subject: `Listing restored: ${listing.name}`,
+        message: `${listing.name} is back live and visible on the homepage.`,
+      };
     } else if (status === 'rejected') {
       pushActivity(store, 'rejection', `${listing.name} rejected`, `School: ${listing.school}`);
+      notice = {
+        email: listing.agentEmail,
+        name: listing.agentName,
+        subject: `Listing rejected: ${listing.name}`,
+        message: `${listing.name} was rejected by admin. Please review the listing details and try again.`,
+      };
     } else if (status === 'halted') {
       pushActivity(
         store,
@@ -1315,16 +2455,91 @@ export async function setListingStatus(id: string, status: AdminListingStatus, r
         `${listing.name} halted`,
         `${listing.haltReason || 'Hidden from homepage until restored'}`
       );
-    } else if (status === 'pending') {
-      pushActivity(store, 'new-listing', `${listing.name} moved to pending`, `School: ${listing.school}`);
+      notice = {
+        email: listing.agentEmail,
+        name: listing.agentName,
+        subject: `Listing halted: ${listing.name}`,
+        message: `${listing.name} is currently halted${listing.haltReason ? ` — ${listing.haltReason}` : ''}.`,
+      };
     }
   });
+
+  if (notice) {
+    const noticeDetails = notice as unknown as {
+      email: string;
+      name: string;
+      subject: string;
+      message: string;
+    };
+    await sendAgentNotice(
+      { email: noticeDetails.email, name: noticeDetails.name },
+      noticeDetails.subject,
+      noticeDetails.message
+    );
+  }
 
   return found;
 }
 
+export async function activateDraftListingsForAgent(agentIdInput: string) {
+  const agentId = String(agentIdInput || '').trim();
+  if (!agentId) {
+    return { ok: false as const, reason: 'invalid_agent_id' as const };
+  }
+
+  let activatedCount = 0;
+
+  await mutateStore((store) => {
+    const draftListings = store.listings.filter(
+      (listing) => listing.agentId === agentId && listing.source === 'agent' && listing.status === 'draft'
+    );
+
+    if (draftListings.length === 0) {
+      return;
+    }
+
+    for (const listing of draftListings) {
+      listing.status = listing.available <= 0 ? 'booked' : 'active';
+      listing.updatedAt = nowIso();
+      listing.haltReason = undefined;
+      if (listing.available <= 0) {
+        listing.tag = 'Fully Booked';
+        listing.tagColor = 'bg-red-500 text-white';
+      } else if (
+        !listing.tag ||
+        listing.tag === 'Pending Review' ||
+        listing.tag === 'Rejected' ||
+        listing.tag === 'Halted by Admin'
+      ) {
+        listing.tag = 'New Listing';
+        listing.tagColor = 'bg-blue-500 text-white';
+      }
+      activatedCount += 1;
+    }
+
+    const agent = store.agents.find((item) => item.id === agentId);
+    const actorName = agent?.name || agentId;
+    pushActivity(
+      store,
+      'approval',
+      `${activatedCount} draft listing${activatedCount === 1 ? '' : 's'} published`,
+      `Agent: ${actorName}`
+    );
+  });
+
+  return { ok: true as const, activatedCount };
+}
+
 export async function setListingFlag(id: string, flagged: boolean) {
   let found = false;
+  let notice:
+    | {
+        email: string;
+        name: string;
+        subject: string;
+        message: string;
+      }
+    | null = null;
   await mutateStore((store) => {
     const listing = store.listings.find((item) => item.id === id);
     if (!listing) {
@@ -1335,16 +2550,50 @@ export async function setListingFlag(id: string, flagged: boolean) {
     listing.updatedAt = nowIso();
     if (flagged) {
       pushActivity(store, 'flag', `${listing.name} flagged`, `Needs moderation review`);
+      notice = {
+        email: listing.agentEmail,
+        name: listing.agentName,
+        subject: `Listing flagged: ${listing.name}`,
+        message: `${listing.name} was flagged by admin and may need attention.`,
+      };
     } else {
       pushActivity(store, 'flag', `${listing.name} unflagged`, `Flag resolved`);
+      notice = {
+        email: listing.agentEmail,
+        name: listing.agentName,
+        subject: `Listing flag cleared: ${listing.name}`,
+        message: `${listing.name} is no longer flagged.`,
+      };
     }
   });
+
+  if (notice) {
+    const noticeDetails = notice as unknown as {
+      email: string;
+      name: string;
+      subject: string;
+      message: string;
+    };
+    await sendAgentNotice(
+      { email: noticeDetails.email, name: noticeDetails.name },
+      noticeDetails.subject,
+      noticeDetails.message
+    );
+  }
 
   return found;
 }
 
 export async function setAgentVerified(id: string, verified: boolean) {
   let found = false;
+  let notice:
+    | {
+        email: string;
+        name: string;
+        subject: string;
+        message: string;
+      }
+    | null = null;
   await mutateStore((store) => {
     const agent = store.agents.find((item) => item.id === id);
     if (!agent) {
@@ -1352,6 +2601,12 @@ export async function setAgentVerified(id: string, verified: boolean) {
     }
     found = true;
     agent.verified = verified;
+    if (verified && agent.status === 'pending') {
+      agent.status = 'active';
+      agent.suspendReason = undefined;
+    } else if (!verified && agent.status === 'active') {
+      agent.status = 'pending';
+    }
     agent.lastActivityAt = nowIso();
 
     for (const listing of store.listings) {
@@ -1367,13 +2622,44 @@ export async function setAgentVerified(id: string, verified: boolean) {
       `${agent.name} ${verified ? 'verified' : 'verification removed'}`,
       `Agent status updated`
     );
+    notice = {
+      email: agent.email,
+      name: agent.name,
+      subject: verified ? 'Agent verified' : 'Agent verification removed',
+      message: verified
+        ? 'Your agent profile has been verified by admin.'
+        : 'Your agent verification has been removed by admin.',
+    };
   });
+
+  if (notice) {
+    const noticeDetails = notice as unknown as {
+      email: string;
+      name: string;
+      subject: string;
+      message: string;
+    };
+    await sendAgentNotice(
+      { email: noticeDetails.email, name: noticeDetails.name },
+      noticeDetails.subject,
+      noticeDetails.message
+    );
+  }
 
   return found;
 }
 
-export async function setAgentStatus(id: string, status: AdminAgentStatus) {
+export async function setAgentStatus(id: string, status: AdminAgentStatus, reason?: string) {
   let found = false;
+  let reactivatedEmail = '';
+  let notice:
+    | {
+        email: string;
+        name: string;
+        subject: string;
+        message: string;
+      }
+    | null = null;
   await mutateStore((store) => {
     const agent = store.agents.find((item) => item.id === id);
     if (!agent) {
@@ -1384,27 +2670,238 @@ export async function setAgentStatus(id: string, status: AdminAgentStatus) {
     agent.lastActivityAt = nowIso();
 
     if (status === 'suspended') {
+      let haltedCount = 0;
+      const normalizedReason = String(reason || '').trim();
+      agent.suspendReason = normalizedReason || 'Suspended by admin';
       for (const listing of store.listings) {
         if (
           listing.agentId === id &&
           listing.source === 'agent' &&
-          listing.status !== 'rejected'
+          (listing.status === 'active' || listing.status === 'booked')
         ) {
-          listing.status = 'draft';
+          listing.status = 'halted';
+          listing.haltReason = 'Agent deleted by admin';
+          listing.tag = 'Halted by Admin';
+          listing.tagColor = 'bg-slate-700 text-white';
           listing.updatedAt = nowIso();
+          haltedCount += 1;
         }
       }
+      notice = {
+        email: agent.email,
+        name: agent.name,
+        subject: 'Account suspended',
+        message:
+          haltedCount > 0
+            ? `Your agent account has been suspended. ${haltedCount} live hostel${haltedCount === 1 ? '' : 's'} were halted and hidden from the homepage. Draft hostels remain editable.${normalizedReason ? ` Reason: ${normalizedReason}` : ''}`
+            : `Your agent account has been suspended. Any live hostels are hidden from the homepage while draft hostels remain editable.${normalizedReason ? ` Reason: ${normalizedReason}` : ''}`,
+      };
+    } else if (status === 'active') {
+      agent.suspendReason = undefined;
+      agent.deleteRequestedAt = undefined;
+      agent.deleteDueAt = undefined;
+      agent.deleteReason = undefined;
+      agent.deletedAt = undefined;
+      agent.purgeAt = undefined;
+      agent.accountState = 'active';
+      let restoredCount = 0;
+      for (const listing of store.listings) {
+        if (
+          listing.agentId === id &&
+          listing.source === 'agent' &&
+          listing.status === 'halted' &&
+          isAdminHoldReason(listing.haltReason)
+        ) {
+          listing.status = listing.available <= 0 ? 'booked' : 'active';
+          listing.haltReason = undefined;
+          listing.tag = listing.status === 'booked' ? 'Fully Booked' : 'New Listing';
+          listing.tagColor = listing.status === 'booked' ? 'bg-red-500 text-white' : 'bg-blue-500 text-white';
+          listing.updatedAt = nowIso();
+          restoredCount += 1;
+        }
+      }
+      reactivatedEmail = agent.email;
+      notice = {
+        email: agent.email,
+        name: agent.name,
+        subject: 'Account reactivated',
+        message:
+          restoredCount > 0
+            ? `Your agent account is active again. ${restoredCount} halted hostel${restoredCount === 1 ? '' : 's'} were restored and returned to the homepage.`
+            : 'Your agent account is active again. Hidden hostels will return once the subscription is active.',
+      };
     }
 
     pushActivity(store, 'agent-update', `${agent.name} marked as ${status}`, 'Agent moderation update');
   });
+
+  if (reactivatedEmail) {
+    await clearAgentAuthAccountDeletion(reactivatedEmail);
+  }
+
+  if (notice) {
+    const noticeDetails = notice as unknown as {
+      email: string;
+      name: string;
+      subject: string;
+      message: string;
+    };
+    await sendAgentNotice(
+      { email: noticeDetails.email, name: noticeDetails.name },
+      noticeDetails.subject,
+      noticeDetails.message
+    );
+  }
+
+  return found;
+}
+
+export async function scheduleAgentDeletion(id: string, reason?: string) {
+  let found = false;
+  let notice:
+    | {
+        email: string;
+        name: string;
+        subject: string;
+        message: string;
+      }
+    | null = null;
+  const normalizedReason = String(reason || '').trim() || 'Deleted by admin';
+
+  await mutateStore(async (store) => {
+    const agent = store.agents.find((item) => item.id === id);
+    if (!agent) {
+      return;
+    }
+
+    found = true;
+    const now = nowIso();
+    const deleteDueAt = addDaysIso(now, 1);
+    agent.status = 'suspended';
+    agent.accountState = 'pending_delete';
+    agent.deleteRequestedAt = now;
+    agent.deleteDueAt = deleteDueAt;
+    agent.deleteReason = normalizedReason;
+    agent.deletedAt = undefined;
+    agent.purgeAt = undefined;
+    agent.suspendReason = normalizedReason;
+    agent.lastActivityAt = now;
+
+    let haltedCount = 0;
+    for (const listing of store.listings) {
+      if (
+        listing.agentId === id &&
+        listing.source === 'agent' &&
+        (listing.status === 'active' || listing.status === 'booked')
+      ) {
+        listing.status = 'halted';
+        listing.haltReason = 'Agent deleted by admin';
+        listing.tag = 'Halted by Admin';
+        listing.tagColor = 'bg-slate-700 text-white';
+        listing.updatedAt = now;
+        haltedCount += 1;
+      }
+    }
+
+    await scheduleAgentAuthAccountDeletion(agent.email, normalizedReason);
+    notice = {
+      email: agent.email,
+      name: agent.name,
+      subject: 'Account deleted - restore within 24 hours',
+      message:
+        `Your agent account has been marked as deleted and will move to archive in 24 hours if it is not restored. ` +
+        `${haltedCount} live hostel${haltedCount === 1 ? '' : 's'} were halted and hidden from the homepage. ` +
+        `Draft hostels remain editable.${normalizedReason ? ` Reason: ${normalizedReason}` : ''}`,
+    };
+
+    pushActivity(
+      store,
+      'agent-update',
+      `${agent.name} marked deleted`,
+      `24-hour restore window started${normalizedReason ? ` | Reason: ${normalizedReason}` : ''}`
+    );
+  });
+
+  const noticeDetails = notice as
+    | {
+        email: string;
+        name: string;
+        subject: string;
+        message: string;
+      }
+    | null;
+  if (noticeDetails) {
+    await sendAgentNotice(
+      { email: noticeDetails.email, name: noticeDetails.name },
+      noticeDetails.subject,
+      noticeDetails.message
+    );
+  }
+
+  return found;
+}
+
+export async function setAgentFlag(id: string, flagged: boolean, reason?: string) {
+  let found = false;
+  let notice:
+    | {
+        email: string;
+        name: string;
+        subject: string;
+        message: string;
+      }
+    | null = null;
+
+  await mutateStore((store) => {
+    const agent = store.agents.find((item) => item.id === id);
+    if (!agent) {
+      return;
+    }
+
+    found = true;
+    agent.flagged = flagged;
+    agent.flagReason = flagged ? (reason || 'Needs review').trim() || 'Needs review' : undefined;
+    agent.lastActivityAt = nowIso();
+
+    if (flagged) {
+      pushActivity(store, 'flag', `${agent.name} flagged`, agent.flagReason || 'Needs review');
+      notice = {
+        email: agent.email,
+        name: agent.name,
+        subject: 'Account flagged',
+        message: `${agent.name} was flagged by admin${agent.flagReason ? `: ${agent.flagReason}` : ''}.`,
+      };
+    } else {
+      pushActivity(store, 'flag', `${agent.name} unflagged`, 'Flag cleared');
+      notice = {
+        email: agent.email,
+        name: agent.name,
+        subject: 'Account flag cleared',
+        message: `The admin flag on ${agent.name} has been cleared.`,
+      };
+    }
+  });
+
+  if (notice) {
+    const noticeDetails = notice as unknown as {
+      email: string;
+      name: string;
+      subject: string;
+      message: string;
+    };
+    await sendAgentNotice(
+      { email: noticeDetails.email, name: noticeDetails.name },
+      noticeDetails.subject,
+      noticeDetails.message
+    );
+  }
 
   return found;
 }
 
 export async function submitAgentListing(payload: SubmitListingInput) {
   let listingId = '';
-  await mutateStore((store) => {
+  await mutateStore(async (store) => {
     const submittedAt = nowIso();
     const agentPhone = payload.agency.phone || payload.account.email;
     const agentEmail = normalizeEmail(payload.account.email);
@@ -1471,6 +2968,19 @@ export async function submitAgentListing(payload: SubmitListingInput) {
       return;
     }
 
+    const subscriptionSnapshot = await getAgentSubscriptionSnapshot(agentId);
+    const currentPlan = findAgentPlanByLabel(subscriptionSnapshot.latest?.planLabel || '') ?? null;
+    const planCapacity = getAgentPlanCapacity(currentPlan?.id || 'free');
+    const existingAgentListings = store.listings.filter(
+      (item) =>
+        item.source === 'agent' &&
+        item.agentId === agentId &&
+        item.status !== 'draft' &&
+        item.status !== 'rejected'
+    ).length;
+
+    const shouldPublish = subscriptionSnapshot.isActive && planCapacity > 0 && existingAgentListings < planCapacity;
+
     listingId = `lst-${Date.now()}`;
     const listing: AdminListingRecord = {
       id: listingId,
@@ -1489,7 +2999,7 @@ export async function submitAgentListing(payload: SubmitListingInput) {
       available: totalRooms,
       totalRooms,
       verified: false,
-      status: 'pending',
+      status: shouldPublish ? 'active' : 'draft',
       flagged: false,
       source: 'agent',
       externalRef: normalizedExternalRef || undefined,
@@ -1498,8 +3008,8 @@ export async function submitAgentListing(payload: SubmitListingInput) {
       image,
       photos: normalizedPhotos.length > 0 ? normalizedPhotos : [image],
       imageAlt: payload.listing.hostelName || DEFAULT_IMAGE_ALT,
-      tag: 'Pending Review',
-      tagColor: 'bg-amber-500 text-white',
+      tag: shouldPublish ? 'Live' : 'Draft',
+      tagColor: shouldPublish ? 'bg-emerald-500 text-white' : 'bg-slate-500 text-white',
       agentId,
       agentName,
       agentAvatar: payload.account.avatar?.trim() || undefined,
@@ -1684,6 +3194,164 @@ export async function updateAgentProfile(payload: UpdateAgentProfileInput) {
   return updated;
 }
 
+function mapAgentProfileListingStatusToAdmin(
+  status: SyncAgentProfileListingsInput['listings'][number]['status']
+): AdminListingStatus {
+  if (status === 'active') {
+    return 'active';
+  }
+  if (status === 'booked') {
+    return 'booked';
+  }
+  if (status === 'halted') {
+    return 'halted';
+  }
+  if (status === 'rejected') {
+    return 'rejected';
+  }
+  if (status === 'expired') {
+    return 'expired';
+  }
+  if (status === 'pending_review') {
+    return 'pending';
+  }
+  return 'draft';
+}
+
+export async function syncAgentProfileListings(payload: SyncAgentProfileListingsInput) {
+  const normalizedEmail = normalizeEmail(payload.accountEmail);
+  if (!normalizedEmail) {
+    return false;
+  }
+
+  const now = nowIso();
+  const agentName = payload.agency.agencyName.trim() || payload.fullName.trim() || 'Agent';
+  const agentPhone = payload.agency.phone.trim() || normalizedEmail;
+  const agentId = deriveAgentId(agentPhone, normalizedEmail, agentName);
+  const nextSchools = normalizeSchoolList(payload.agency.schools);
+
+  let changed = false;
+
+  await mutateStore((store) => {
+    for (const sourceListing of payload.listings) {
+      const roomDetails = normalizeRoomDetails(sourceListing.rooms);
+      const totalRooms = roomDetails.reduce((sum, room) => sum + Math.max(0, room.totalRooms), 0);
+      const availableRooms = Math.max(
+        0,
+        Number(sourceListing.availableRooms ?? totalRooms) || 0
+      );
+      const nextSchool = normalizeSchoolName(
+        sourceListing.listing.school || nextSchools[0] || ''
+      );
+      const nextLocation =
+        sourceListing.listing.address.trim() || payload.agency.city.trim() || '';
+      const nextDistance = sourceListing.listing.distanceToCampus.trim() || '';
+      const nextName = sourceListing.listing.hostelName.trim() || 'Untitled Hostel';
+      const normalizedPhotos = normalizePhotoList(
+        sourceListing.listing.photos,
+        ...roomDetails.map((room) => room.photos)
+      );
+      const nextImage = normalizedPhotos[0] || DEFAULT_IMAGE;
+      const nextStatus = mapAgentProfileListingStatusToAdmin(sourceListing.status);
+      const nextTag =
+        nextStatus === 'active'
+          ? 'Live'
+          : nextStatus === 'booked'
+            ? 'Fully Booked'
+            : nextStatus === 'halted'
+              ? 'Halted by Admin'
+              : nextStatus === 'rejected'
+                ? 'Rejected'
+                : 'Draft';
+      const nextTagColor =
+        nextStatus === 'active'
+          ? 'bg-emerald-500 text-white'
+          : nextStatus === 'booked'
+            ? 'bg-red-500 text-white'
+            : nextStatus === 'halted'
+              ? 'bg-slate-700 text-white'
+              : nextStatus === 'rejected'
+                ? 'bg-rose-500 text-white'
+                : 'bg-slate-500 text-white';
+
+      const existingIndex = store.listings.findIndex(
+        (listing) =>
+          listing.source === 'agent' &&
+          normalizeEmail(listing.agentEmail) === normalizedEmail &&
+          (listing.externalRef === sourceListing.id ||
+            listing.id === sourceListing.id ||
+            (listing.name.toLowerCase() === nextName.toLowerCase() &&
+              normalizeSchoolName(listing.school) === nextSchool &&
+              listing.location.toLowerCase() === nextLocation.toLowerCase()))
+      );
+
+      const baseListing: AdminListingRecord = {
+        id: existingIndex >= 0 ? store.listings[existingIndex].id : sourceListing.id,
+        name: nextName,
+        school: nextSchool,
+        location: nextLocation,
+        distance: nextDistance,
+        price: `GHS ${roomDetails[0]?.price || '0'}`,
+        period: normalizePricePeriod(roomDetails[0]?.period || sourceListing.listing.period || DEFAULT_PRICE_PERIOD),
+        rating: existingIndex >= 0 ? store.listings[existingIndex].rating : null,
+        reviewCount: existingIndex >= 0 ? store.listings[existingIndex].reviewCount : 0,
+        roomTypes: roomDetails.map((room) => room.type),
+        amenities: Array.from(new Set(roomDetails.flatMap((room) => room.amenities).filter(Boolean))),
+        rules: normalizeRulesList(sourceListing.listing.rules),
+        roomDetails,
+        available: availableRooms,
+        totalRooms,
+        verified: existingIndex >= 0 ? store.listings[existingIndex].verified : false,
+        status: nextStatus,
+        haltReason: nextStatus === 'halted' ? sourceListing.haltReason?.trim() || undefined : undefined,
+        flagged: existingIndex >= 0 ? store.listings[existingIndex].flagged : false,
+        source: 'agent',
+        externalRef: sourceListing.id,
+        submittedAt:
+          sourceListing.createdAt || (existingIndex >= 0 ? store.listings[existingIndex].submittedAt : now),
+        updatedAt: now,
+        image: nextImage,
+        photos: normalizedPhotos.length > 0 ? normalizedPhotos : [nextImage],
+        imageAlt: nextName,
+        tag: nextTag,
+        tagColor: nextTagColor,
+        agentId,
+        agentName,
+        agentAvatar: payload.avatar?.trim() || undefined,
+        agentPhone,
+        agentWhatsApp: payload.agency.whatsapp.trim() || agentPhone,
+        agentEmail: normalizedEmail,
+      };
+
+      if (existingIndex >= 0) {
+        store.listings[existingIndex] = {
+          ...store.listings[existingIndex],
+          ...baseListing,
+          id: store.listings[existingIndex].id,
+        };
+      } else {
+        store.listings.unshift(baseListing);
+      }
+      changed = true;
+    }
+
+    if (changed) {
+      if (!store.schools.includes(payload.agency.city.trim())) {
+        // no-op if city empty; handled by listing schools below
+      }
+      for (const school of nextSchools) {
+        if (!store.schools.includes(school)) {
+          store.schools.push(school);
+        }
+      }
+      normalizeStoreSchools(store);
+      recalculateAgents(store);
+    }
+  });
+
+  return changed;
+}
+
 export async function deleteAgentListing(payload: DeleteAgentListingInput) {
   const normalizedEmail = normalizeEmail(payload.accountEmail);
   const normalizedListingId = payload.listingId.trim();
@@ -1820,7 +3488,8 @@ export async function getAgentListingStatusesByEmail(accountEmail: string) {
   }
 
   const store = await loadStore();
-  return store.listings
+  const liveListings = await buildLiveListingSnapshot(store);
+  return liveListings
     .filter((listing) => listing.source === 'agent' && normalizeEmail(listing.agentEmail) === normalizedEmail)
     .map((listing) => ({
       id: listing.id,
@@ -1862,6 +3531,58 @@ export async function getAgentIdentityByEmail(accountEmail: string): Promise<{
   return {
     agentId: listingAgent.agentId,
     agentName: listingAgent.agentName,
+  };
+}
+
+export async function getAgentModerationByEmail(accountEmail: string): Promise<{
+  status: AdminAgentStatus;
+  suspendReason?: string;
+  accountState?: 'active' | 'pending_delete' | 'deleted';
+  deleteRequestedAt?: string;
+  deleteDueAt?: string;
+  deleteReason?: string;
+} | null> {
+  const normalizedEmail = normalizeEmail(accountEmail);
+  if (!normalizedEmail) {
+    return null;
+  }
+
+  const store = await loadStore();
+  const agent = store.agents.find((item) => normalizeEmail(item.email) === normalizedEmail);
+  if (!agent) {
+    return null;
+  }
+
+  const supportThreads = await listSupportThreadsForUser({
+    ownerRole: 'agent',
+    ownerKey: normalizedEmail,
+  });
+  const suspensionThread = supportThreads.find(
+    (thread) => thread.subject.trim().toLowerCase() === 'account suspended'
+  );
+  const latestSuspensionMessage = suspensionThread?.messages
+    .slice()
+    .reverse()
+    .find((message) => message.senderRole === 'admin' && message.content.trim().length > 0)?.content;
+  const parsedSuspensionReason = (() => {
+    const message = latestSuspensionMessage?.trim() || '';
+    if (!message) {
+      return undefined;
+    }
+    const reasonMatch = message.match(/(?:^|\s)Reason:\s*(.+)$/i);
+    if (reasonMatch?.[1]) {
+      return reasonMatch[1].trim().replace(/[.。]+$/, '').trim() || undefined;
+    }
+    return undefined;
+  })();
+
+  return {
+    status: agent.status,
+    suspendReason: agent.suspendReason || parsedSuspensionReason || undefined,
+    accountState: agent.accountState || 'active',
+    deleteRequestedAt: agent.deleteRequestedAt,
+    deleteDueAt: agent.deleteDueAt,
+    deleteReason: agent.deleteReason,
   };
 }
 
@@ -2122,8 +3843,8 @@ export async function respondToBookingRequest(input: RespondToBookingInput) {
 
 export async function buildSchoolsForHomepage() {
   const store = await loadStore();
-  const activeListings = store.listings.filter(
-    (listing) => listing.status === 'active' || listing.status === 'booked'
+  const activeListings = (await buildLiveListingSnapshot(store)).filter(
+    (listing) => listing.status === 'active'
   );
 
   const catalogByShortName = new Map(schoolCatalog.map((school) => [school.shortName, school]));

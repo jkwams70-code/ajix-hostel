@@ -5,9 +5,9 @@ import { useRouter, useSearchParams } from 'next/navigation';
 
 import AppLogo from '@/components/ui/AppLogo';
 import BrandWordmark from '@/components/ui/BrandWordmark';
-import { LayoutDashboard, Building2, Users, GraduationCap, Star, Flag, Settings, Bell, Search, ChevronLeft, ChevronRight, LogOut, TrendingUp, Menu, X, UserRound, MessageSquare, CreditCard } from 'lucide-react';
+import { LayoutDashboard, Building2, Users, GraduationCap, Star, Flag, Settings, Bell, Search, ChevronLeft, ChevronRight, LogOut, TrendingUp, Menu, X, UserRound, MessageSquare, CreditCard, Archive } from 'lucide-react';
 
-const SIDEBAR_REFRESH_INTERVAL_MS = 15000;
+const SIDEBAR_REFRESH_INTERVAL_MS = 60000;
 const ADMIN_SEEN_NOTIFICATIONS_KEY = 'ajix_admin_seen_notifications_v1';
 
 const navGroups = [
@@ -38,6 +38,7 @@ const navGroups = [
       { id: 'nav-messages', icon: MessageSquare, label: 'Messages', href: '/admin-panel?section=messages' },
       { id: 'nav-settings', icon: Settings, label: 'Settings', href: '/admin-panel?section=settings' },
       { id: 'nav-monetization', icon: CreditCard, label: 'Monetization', href: '/admin-panel?section=monetization' },
+      { id: 'nav-archive', icon: Archive, label: 'Archive', href: '/admin-panel?section=archive' },
     ],
   },
 ];
@@ -50,7 +51,7 @@ type SidebarDashboardPayload = {
       name?: string;
       updatedAt?: string;
       submittedAt?: string;
-      status?: 'active' | 'pending' | 'rejected' | 'draft' | 'booked' | 'halted';
+      status?: 'active' | 'pending' | 'rejected' | 'draft' | 'booked' | 'halted' | 'expired';
       reviewCount?: number;
       flagged?: boolean;
       agentName?: string;
@@ -108,16 +109,14 @@ type SidebarMonetizationPayload = {
       updatedAt?: string;
       planLabel?: string;
     }>;
-    studentAccessRequests?: Array<{
+    studentRequests?: Array<{
       id?: string;
+      studentEmail?: string;
+      studentName?: string;
+      planLabel?: string;
       status?: 'pending' | 'accepted' | 'transaction_submitted' | 'activated' | 'rejected';
       submittedAt?: string;
       updatedAt?: string;
-      planLabel?: string;
-      actorType?: 'student' | 'guest';
-      studentEmail?: string;
-      guestPhone?: string;
-      guestName?: string;
     }>;
   };
 };
@@ -130,12 +129,13 @@ type AdminNotificationItem = {
   createdAt: string;
   kind:
     | 'message'
-    | 'pending-listing'
+    | 'draft-listing'
     | 'pending-agent'
     | 'flagged'
     | 'pending-booking'
     | 'renewal-pending'
     | 'renewal-transaction'
+    | 'student-subscription-request'
     | 'subscription-due'
     | 'subscription-expired';
 };
@@ -258,8 +258,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         const renewalRequests = Array.isArray(monetizationPayload?.data?.renewalRequests)
           ? monetizationPayload?.data?.renewalRequests || []
           : [];
-        const studentAccessRequests = Array.isArray(monetizationPayload?.data?.studentAccessRequests)
-          ? monetizationPayload?.data?.studentAccessRequests || []
+        const studentRequests = Array.isArray(monetizationPayload?.data?.studentRequests)
+          ? monetizationPayload?.data?.studentRequests || []
           : [];
 
         const listings = Array.isArray(payload.data.listings) ? payload.data.listings : [];
@@ -290,15 +290,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         });
 
         listings
-          .filter((listing) => listing.status === 'pending')
+          .filter((listing) => listing.status === 'draft')
           .forEach((listing) => {
             nextNotifications.push({
-              key: `listing-pending:${listing.id || 'unknown'}:${listing.updatedAt || listing.submittedAt || ''}`,
-              title: 'Pending hostel listing',
+              key: `listing-draft:${listing.id || 'unknown'}:${listing.updatedAt || listing.submittedAt || ''}`,
+              title: 'Draft hostel listing',
               preview: `${listing.name || 'Listing'} by ${listing.agentName || 'agent'}`,
               href: '/admin-panel?section=listings',
               createdAt: listing.updatedAt || listing.submittedAt || new Date().toISOString(),
-              kind: 'pending-listing',
+              kind: 'draft-listing',
             });
           });
 
@@ -353,6 +353,18 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               kind: 'renewal-pending',
             });
           });
+        studentRequests
+          .filter((request) => request.status === 'pending')
+          .forEach((request) => {
+            nextNotifications.push({
+              key: `student-request:${request.id || 'unknown'}:${request.updatedAt || request.submittedAt || ''}`,
+              title: 'Student subscription request',
+              preview: `${request.studentName || request.studentEmail || 'A student'} requested ${request.planLabel || 'a plan'}`,
+              href: '/admin-panel?section=monetization',
+              createdAt: request.updatedAt || request.submittedAt || new Date().toISOString(),
+              kind: 'student-subscription-request',
+            });
+          });
         renewalRequests
           .filter((request) => request.status === 'transaction_submitted')
           .forEach((request) => {
@@ -360,40 +372,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               key: `renewal-transaction:${request.id || 'unknown'}:${request.updatedAt || ''}`,
               title: 'Subscription transaction submitted',
               preview: request.planLabel || 'Transaction details awaiting activation',
-              href: '/admin-panel?section=monetization',
-              createdAt: request.updatedAt || new Date().toISOString(),
-              kind: 'renewal-transaction',
-            });
-          });
-
-        studentAccessRequests
-          .filter((request) => request.status === 'pending')
-          .forEach((request) => {
-            const requester =
-              request.actorType === 'student'
-                ? request.studentEmail || 'Student'
-                : request.guestName || request.guestPhone || 'Guest';
-            nextNotifications.push({
-              key: `student-request-pending:${request.id || 'unknown'}:${request.updatedAt || request.submittedAt || ''}`,
-              title: 'Pending student access request',
-              preview: `${requester} | ${request.planLabel || 'Access request'}`,
-              href: '/admin-panel?section=monetization',
-              createdAt: request.updatedAt || request.submittedAt || new Date().toISOString(),
-              kind: 'renewal-pending',
-            });
-          });
-
-        studentAccessRequests
-          .filter((request) => request.status === 'transaction_submitted')
-          .forEach((request) => {
-            const requester =
-              request.actorType === 'student'
-                ? request.studentEmail || 'Student'
-                : request.guestName || request.guestPhone || 'Guest';
-            nextNotifications.push({
-              key: `student-request-transaction:${request.id || 'unknown'}:${request.updatedAt || ''}`,
-              title: 'Student transaction submitted',
-              preview: `${requester} | ${request.planLabel || 'Transaction details'}`,
               href: '/admin-panel?section=monetization',
               createdAt: request.updatedAt || new Date().toISOString(),
               kind: 'renewal-transaction',
@@ -446,7 +424,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     };
 
     void syncCounts();
-    const intervalId = window.setInterval(syncCounts, SIDEBAR_REFRESH_INTERVAL_MS);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+      void syncCounts();
+    }, SIDEBAR_REFRESH_INTERVAL_MS);
     const onFocus = () => {
       void syncCounts();
     };
@@ -491,7 +474,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       kindsToMark.add('message');
     }
     if (section === 'listings') {
-      kindsToMark.add('pending-listing');
+      kindsToMark.add('draft-listing');
       kindsToMark.add('flagged');
     }
     if (section === 'agents') {
@@ -505,6 +488,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       kindsToMark.add('renewal-transaction');
       kindsToMark.add('subscription-due');
       kindsToMark.add('subscription-expired');
+      kindsToMark.add('student-subscription-request');
     }
     if (kindsToMark.size === 0) {
       return;
@@ -625,7 +609,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                     (item.id === 'nav-flagged' && section === 'listings' && filter === 'flagged') ||
                     (item.id === 'nav-analytics' && section === 'analytics') ||
                     (item.id === 'nav-messages' && section === 'messages') ||
-                    (item.id === 'nav-settings' && section === 'settings')
+                    (item.id === 'nav-settings' && section === 'settings') ||
+                    (item.id === 'nav-archive' && section === 'archive')
                       ? 'sidebar-item-active'
                       : 'sidebar-item-inactive'
                   } ${collapsed ? 'justify-center px-0' : ''}`}
@@ -713,9 +698,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               >
                 <Bell size={18} />
                 {bellCount > 0 ? (
-                  <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
-                    {bellCount > 99 ? '99+' : bellCount}
-                  </span>
+                  <>
+                    <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-emerald-500" />
+                    {bellCount > 1 ? (
+                      <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 bg-emerald-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
+                        {bellCount > 99 ? '99+' : bellCount}
+                      </span>
+                    ) : null}
+                  </>
                 ) : null}
               </button>
               {bellOpen ? (
@@ -740,13 +730,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                               router.push(item.href);
                             }}
                             className={`w-full text-left px-3 py-2 border-b last:border-b-0 border-slate-100 hover:bg-slate-50 ${
-                              unseen ? 'bg-violet-50/40' : 'bg-white'
+                              unseen ? 'bg-emerald-50/40' : 'bg-white'
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2">
                               <p className="text-xs font-semibold text-slate-800">{item.title}</p>
                               {unseen ? (
-                                <span className="mt-0.5 w-2 h-2 rounded-full bg-violet-600 flex-shrink-0" />
+                                <span className="mt-0.5 w-2 h-2 rounded-full bg-emerald-600 flex-shrink-0" />
                               ) : null}
                             </div>
                             <p className="text-[11px] text-slate-600 mt-0.5 line-clamp-2">{item.preview}</p>

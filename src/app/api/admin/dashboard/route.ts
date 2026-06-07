@@ -7,6 +7,8 @@ import {
 import {
   addSchool,
   getDashboardSnapshot,
+  setAgentFlag,
+  scheduleAgentDeletion,
   setAgentStatus,
   setAgentVerified,
   setListingFlag,
@@ -36,6 +38,18 @@ type DashboardActionPayload =
       action: 'agent.setStatus';
       agentId: string;
       status: AdminAgentStatus;
+      reason?: string;
+    }
+  | {
+      action: 'agent.flag';
+      agentId: string;
+      flagged: boolean;
+      reason?: string;
+    }
+  | {
+      action: 'agent.delete';
+      agentId: string;
+      reason?: string;
     }
   | {
       action: 'school.add';
@@ -116,7 +130,27 @@ export async function POST(request: NextRequest) {
       if (!payload.agentId) {
         return NextResponse.json({ ok: false, error: 'agentId is required' }, { status: 400 });
       }
-      const found = await setAgentStatus(payload.agentId, payload.status);
+      const found = await setAgentStatus(payload.agentId, payload.status, payload.reason);
+      if (!found) {
+        return NextResponse.json({ ok: false, error: 'Agent not found' }, { status: 404 });
+      }
+      break;
+    }
+    case 'agent.flag': {
+      if (!payload.agentId) {
+        return NextResponse.json({ ok: false, error: 'agentId is required' }, { status: 400 });
+      }
+      const found = await setAgentFlag(payload.agentId, payload.flagged, payload.reason);
+      if (!found) {
+        return NextResponse.json({ ok: false, error: 'Agent not found' }, { status: 404 });
+      }
+      break;
+    }
+    case 'agent.delete': {
+      if (!payload.agentId) {
+        return NextResponse.json({ ok: false, error: 'agentId is required' }, { status: 400 });
+      }
+      const found = await scheduleAgentDeletion(payload.agentId, payload.reason);
       if (!found) {
         return NextResponse.json({ ok: false, error: 'Agent not found' }, { status: 404 });
       }

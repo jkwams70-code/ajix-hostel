@@ -11,6 +11,7 @@ export default function AgentSignupPage() {
 
   return (
     <AgentOnboardingWizard 
+      flow="full"
       onOpenDashboard={handleWizardComplete} 
     />
   );

@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getPublicHostelsSnapshot } from '@/server/adminStore';
 import { getReviewSummaryForHostels } from '@/server/reviewStore';
 import {
+  evaluateSubscriptionRecord,
   getContactUnlockMap,
+  getStudentSubscriptionRecord,
   normalizeViewerKey,
 } from '@/server/monetizationStore';
 import {
@@ -78,11 +80,7 @@ function normalizeSearchText(value: string): string {
   return value.trim().toLowerCase();
 }
 
-function sanitizeClientKey(value: string): string {
-  return normalizeViewerKey(value).replace(/[^a-z0-9:_-]/g, '').slice(0, 80);
-}
-
-async function resolveViewerKey(request: NextRequest): Promise<string> {
+async function resolveViewerKey(request: NextRequest): Promise<string | null> {
   const studentToken = request.cookies.get(STUDENT_SESSION_COOKIE)?.value || '';
   const studentSecret = getStudentSessionSecret();
   if (studentToken && studentSecret) {
@@ -92,16 +90,7 @@ async function resolveViewerKey(request: NextRequest): Promise<string> {
     }
   }
 
-  const rawClientKey =
-    request.headers.get('x-ajix-client-key') ||
-    request.nextUrl.searchParams.get('clientKey') ||
-    '';
-  const clientKey = sanitizeClientKey(rawClientKey);
-  if (clientKey) {
-    return `guest:${clientKey}`;
-  }
-
-  return '';
+  return null;
 }
 
 function toBooleanFlag(value: string | null): boolean {
@@ -159,6 +148,12 @@ export async function GET(request: NextRequest) {
     };
   });
   const viewerKey = await resolveViewerKey(request);
+  const studentSubscription = viewerKey
+    ? await getStudentSubscriptionRecord(viewerKey)
+    : null;
+  const hasActiveStudentSubscription = Boolean(
+    studentSubscription && evaluateSubscriptionRecord(studentSubscription).isActive
+  );
   const unlockMap = viewerKey
     ? await getContactUnlockMap(
         viewerKey,
@@ -167,7 +162,7 @@ export async function GET(request: NextRequest) {
     : new Map<string, boolean>();
   const contactAwareHostels = hostels.map((hostel) => {
     const unlocked = unlockMap.get(hostel.id) ?? false;
-    if (unlocked) {
+    if (hasActiveStudentSubscription || unlocked) {
       return {
         ...hostel,
         contactLocked: false,
@@ -252,6 +247,7 @@ export async function GET(request: NextRequest) {
         },
         contactAccess: {
           unlockedViewer: Boolean(viewerKey),
+          subscriptionActive: hasActiveStudentSubscription,
         },
       },
     },

@@ -4,242 +4,184 @@ import {
   getAgentSessionSecret,
   verifyAgentSessionToken,
 } from '@/lib/agentAuth';
-import { getAgentIdentityByEmail } from '@/server/adminStore';
 import { getAgentAuthAccountByEmail } from '@/server/agentAuthStore';
 import {
   getAgentSubscriptionSnapshot,
   listAgentRenewalRequestsForAgent,
-  submitAgentRenewalTransaction,
   submitAgentRenewalRequest,
-  type AgentRenewalPaymentMethod,
+  submitAgentRenewalTransaction,
 } from '@/server/monetizationStore';
 
-type AgentIdentity = {
-  agentId: string;
-  agentName: string;
+type AgentSubscriptionActionPayload =
+  | {
+      action: 'request';
+      accountEmail?: string;
+      planLabel: string;
+      durationDays: number;
+      amount: number;
+      paymentMethod: 'mobile_money' | 'bank_transfer' | 'cash' | 'other';
+      paymentReference: string;
+      note?: string;
+    }
+  | {
+      action: 'submitTransaction';
+      accountEmail?: string;
+      requestId: string;
+      transactionId: string;
+      proofImageUrl: string;
+      note?: string;
+    };
+
+type AgentSubscriptionSnapshot = {
+  isActive: boolean;
+  effectiveStatus: 'active' | 'due_soon' | 'expired' | 'inactive';
+  daysLeft: number | null;
+  status: 'active' | 'inactive';
+  source: 'default' | 'manual' | 'trial' | 'promo' | 'subscription';
+  planLabel: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  updatedAt: string | null;
+  renewalRequests: Awaited<ReturnType<typeof listAgentRenewalRequestsForAgent>>;
+};
+
+const CACHE_HEADERS = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate',
 };
 
 function normalizeEmail(value: string): string {
-  return value.trim().toLowerCase();
+  return String(value || '').trim().toLowerCase();
 }
 
-function slugifyText(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+function buildAgentId(email: string): string {
+  return `agent-${normalizeEmail(email).replace(/[^\w]/g, '-')}`;
 }
 
-function deriveFallbackAgentId(email: string, fullName: string): string {
-  const normalizedEmail = normalizeEmail(email);
-  if (normalizedEmail) {
-    return `agent-${slugifyText(normalizedEmail)}`;
+async function resolveAgentAccount(request: NextRequest, expectedEmail?: string) {
+  const token = request.cookies.get(AGENT_SESSION_COOKIE)?.value || '';
+  const secret = getAgentSessionSecret();
+  if (!token || !secret) {
+    return null;
   }
-  return `agent-${slugifyText(fullName || 'agent') || 'agent'}`;
+
+  const email = await verifyAgentSessionToken(token, secret);
+  if (!email) {
+    return null;
+  }
+
+  if (expectedEmail && normalizeEmail(expectedEmail) !== normalizeEmail(email)) {
+    return { error: 'forbidden' as const };
+  }
+
+  const account = await getAgentAuthAccountByEmail(email);
+  if (!account) {
+    return null;
+  }
+
+  return {
+    email: account.email,
+    agentId: buildAgentId(account.email),
+  };
 }
 
-async function resolveAgentIdentity(
-  sessionEmail: string,
-  preferredEmail?: string
-): Promise<AgentIdentity | null> {
-  const emailsToTry = Array.from(
-    new Set([sessionEmail, preferredEmail || ''].map((entry) => normalizeEmail(entry)).filter(Boolean))
-  );
+async function buildSubscriptionSnapshot(agentId: string): Promise<AgentSubscriptionSnapshot> {
+  const [subscriptionSnapshot, renewalRequests] = await Promise.all([
+    getAgentSubscriptionSnapshot(agentId),
+    listAgentRenewalRequestsForAgent(agentId, 200),
+  ]);
 
-  for (const email of emailsToTry) {
-    const identity = await getAgentIdentityByEmail(email);
-    if (identity) {
-      return identity;
-    }
-  }
-
-  for (const email of emailsToTry) {
-    const account = await getAgentAuthAccountByEmail(email);
-    if (account) {
-      return {
-        agentId: deriveFallbackAgentId(account.email, account.fullName),
-        agentName: account.fullName || 'Agent',
-      };
-    }
-  }
-
-  return null;
+  const latest = subscriptionSnapshot.latest;
+  return {
+    isActive: subscriptionSnapshot.isActive,
+    effectiveStatus: subscriptionSnapshot.effectiveStatus,
+    daysLeft: subscriptionSnapshot.daysLeft,
+    status: latest?.status || 'inactive',
+    source: latest?.source || 'default',
+    planLabel: latest?.planLabel || 'Free',
+    startsAt: latest?.startsAt || null,
+    endsAt: latest?.endsAt || null,
+    updatedAt: latest?.updatedAt || null,
+    renewalRequests,
+  };
 }
 
 export async function GET(request: NextRequest) {
-  const queryEmail = normalizeEmail(request.nextUrl.searchParams.get('accountEmail') || '');
-  const token = request.cookies.get(AGENT_SESSION_COOKIE)?.value || '';
-  const secret = getAgentSessionSecret();
-  let sessionEmail = '';
-  if (token && secret) {
-    const verified = await verifyAgentSessionToken(token, secret);
-    if (verified) {
-      sessionEmail = normalizeEmail(verified);
+  try {
+    const session = await resolveAgentAccount(request);
+    if (!session || 'error' in session) {
+      return NextResponse.json({ ok: false, error: 'Agent login required.' }, { status: 401 });
     }
-  }
 
-  const identity = await resolveAgentIdentity(sessionEmail || queryEmail, queryEmail || sessionEmail);
-  if (!identity) {
+    const data = await buildSubscriptionSnapshot(session.agentId);
+    return NextResponse.json({ ok: true, data }, { headers: CACHE_HEADERS });
+  } catch (error) {
+    console.error('agent subscription GET failed', error);
     return NextResponse.json(
-      {
-        ok: true,
-        data: {
-          agentId: '',
-          agentName: '',
-          isActive: true,
-          effectiveStatus: 'active',
-          daysLeft: null,
-          status: 'active',
-          source: 'default',
-          startsAt: null,
-          endsAt: null,
-          updatedAt: null,
-          renewalRequests: [],
-        },
-      },
-      { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
+      { ok: false, error: error instanceof Error ? error.message : 'Unable to load subscription' },
+      { status: 500 }
     );
   }
-
-  const snapshot = await getAgentSubscriptionSnapshot(identity.agentId);
-  const latestRecord = snapshot.latest;
-  const renewalRequests = await listAgentRenewalRequestsForAgent(identity.agentId, 20);
-
-  return NextResponse.json(
-    {
-      ok: true,
-      data: {
-        agentId: identity.agentId,
-        agentName: identity.agentName,
-        isActive: snapshot.isActive,
-        effectiveStatus: snapshot.effectiveStatus,
-        daysLeft: snapshot.daysLeft,
-        status: latestRecord?.status || 'active',
-        source: latestRecord?.source || 'default',
-        startsAt: latestRecord?.startsAt || null,
-        endsAt: latestRecord?.endsAt || null,
-        updatedAt: latestRecord?.updatedAt || null,
-        renewalRequests: renewalRequests.map((entry) => ({
-          id: entry.id,
-          planLabel: entry.planLabel,
-          durationDays: entry.durationDays,
-          amount: entry.amount,
-          promoCode: entry.promoCode || '',
-          paymentMethod: entry.paymentMethod,
-          paymentReference: entry.paymentReference,
-          proofImageUrl: entry.proofImageUrl || '',
-          note: entry.note || '',
-          status: entry.status,
-          adminPaymentPhone: entry.adminPaymentPhone || '',
-          adminPaymentInstructions: entry.adminPaymentInstructions || '',
-          agentTransactionId: entry.agentTransactionId || '',
-          agentTransactionProofImageUrl: entry.agentTransactionProofImageUrl || '',
-          transactionSubmittedAt: entry.transactionSubmittedAt || null,
-          activatedAt: entry.activatedAt || null,
-          submittedAt: entry.submittedAt,
-          reviewedAt: entry.reviewedAt || null,
-          reviewNote: entry.reviewNote || '',
-        })),
-      },
-    },
-    { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
-  );
 }
 
 export async function POST(request: NextRequest) {
-  let payload:
-    | {
-        action?: 'request';
-        accountEmail?: string;
-        planLabel?: string;
-        durationDays?: number;
-        amount?: number;
-        promoCode?: string;
-        paymentMethod?: AgentRenewalPaymentMethod;
-        paymentReference?: string;
-        proofImageUrl?: string;
-        note?: string;
-      }
-    | {
-        action: 'submitTransaction';
-        accountEmail?: string;
-        requestId?: string;
-        transactionId?: string;
-        proofImageUrl?: string;
-        note?: string;
-      };
   try {
-    payload = (await request.json()) as typeof payload;
-  } catch {
-    return NextResponse.json({ ok: false, error: 'Invalid payload' }, { status: 400 });
-  }
-
-  const token = request.cookies.get(AGENT_SESSION_COOKIE)?.value || '';
-  const secret = getAgentSessionSecret();
-  let sessionEmail = '';
-  if (token && secret) {
-    const verified = await verifyAgentSessionToken(token, secret);
-    if (verified) {
-      sessionEmail = normalizeEmail(verified);
+    let payload: AgentSubscriptionActionPayload;
+    try {
+      payload = (await request.json()) as AgentSubscriptionActionPayload;
+    } catch {
+      return NextResponse.json({ ok: false, error: 'Invalid payload' }, { status: 400 });
     }
-  }
 
-  const identity = await resolveAgentIdentity(
-    sessionEmail || normalizeEmail('accountEmail' in payload ? payload.accountEmail || '' : ''),
-    'accountEmail' in payload ? payload.accountEmail : undefined
-  );
-  if (!identity) {
-    return NextResponse.json({ ok: false, error: 'Agent profile not found. Please refresh and try again.' }, { status: 404 });
-  }
-
-  if (payload.action === 'submitTransaction') {
-    const result = await submitAgentRenewalTransaction({
-      requestId: payload.requestId || '',
-      transactionId: payload.transactionId || '',
-      proofImageUrl: payload.proofImageUrl || '',
-      note: payload.note || '',
-    });
-    if (!result.ok) {
-      return NextResponse.json(
-        { ok: false, error: 'Unable to submit transaction details' },
-        { status: 400 }
-      );
+    const session = await resolveAgentAccount(request, payload.accountEmail);
+    if (!session) {
+      return NextResponse.json({ ok: false, error: 'Agent login required.' }, { status: 401 });
     }
+    if ('error' in session) {
+      return NextResponse.json({ ok: false, error: 'Account mismatch.' }, { status: 403 });
+    }
+
+    if (payload.action === 'request') {
+      const result = await submitAgentRenewalRequest({
+        agentId: session.agentId,
+        planLabel: payload.planLabel,
+        durationDays: payload.durationDays,
+        amount: payload.amount,
+        paymentMethod: payload.paymentMethod,
+        paymentReference: payload.paymentReference,
+        note: payload.note,
+      });
+
+      if (!result.ok) {
+        return NextResponse.json({ ok: false, error: 'Unable to submit subscription request.' }, { status: 400 });
+      }
+    } else if (payload.action === 'submitTransaction') {
+      const requests = await listAgentRenewalRequestsForAgent(session.agentId, 500);
+      const ownsRequest = requests.some((requestEntry) => requestEntry.id === payload.requestId);
+      if (!ownsRequest) {
+        return NextResponse.json({ ok: false, error: 'Request not found.' }, { status: 404 });
+      }
+
+      const result = await submitAgentRenewalTransaction({
+        requestId: payload.requestId,
+        transactionId: payload.transactionId,
+        proofImageUrl: payload.proofImageUrl,
+        note: payload.note,
+      });
+
+      if (!result.ok) {
+        return NextResponse.json({ ok: false, error: 'Unable to submit transaction details.' }, { status: 400 });
+      }
+    } else {
+      return NextResponse.json({ ok: false, error: 'Unsupported action' }, { status: 400 });
+    }
+
+    const data = await buildSubscriptionSnapshot(session.agentId);
+    return NextResponse.json({ ok: true, data }, { headers: CACHE_HEADERS });
+  } catch (error) {
+    console.error('agent subscription POST failed', error);
     return NextResponse.json(
-      {
-        ok: true,
-        data: {
-          requestId: result.record.id,
-          status: result.record.status,
-        },
-      },
-      { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
+      { ok: false, error: error instanceof Error ? error.message : 'Unable to update subscription' },
+      { status: 500 }
     );
   }
-
-  const result = await submitAgentRenewalRequest({
-    agentId: identity.agentId,
-    planLabel: payload.planLabel || '',
-    durationDays: Math.max(1, Math.floor(payload.durationDays || 30)),
-    amount: Math.max(0, Math.round(payload.amount || 0)),
-    promoCode: payload.promoCode || '',
-    paymentMethod: payload.paymentMethod || 'mobile_money',
-    paymentReference: payload.paymentReference || '',
-    proofImageUrl: payload.proofImageUrl || '',
-    note: payload.note || '',
-  });
-  if (!result.ok) {
-    return NextResponse.json({ ok: false, error: 'Unable to submit renewal request' }, { status: 400 });
-  }
-
-  return NextResponse.json(
-    {
-      ok: true,
-      data: {
-        requestId: result.record.id,
-        status: result.record.status,
-      },
-    },
-    { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
-  );
 }

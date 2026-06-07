@@ -13,7 +13,7 @@ import HomepageFooter from './components/HomepageFooter';
 const FEATURED_SECTION_ID = 'featured-hostels';
 const ALL_UNIVERSITIES_OPTION = 'All Universities';
 const ALL_SCHOOLS_FILTER = 'All';
-const SCHOOLS_AUTO_REFRESH_MS = 15000;
+const SCHOOLS_AUTO_REFRESH_MS = 60000;
 
 type SchoolApiItem = {
   id: string;
@@ -88,6 +88,9 @@ export default function HomepagePage() {
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
       setSchoolsRefreshToken((prev) => prev + 1);
     }, SCHOOLS_AUTO_REFRESH_MS);
 
@@ -196,20 +199,42 @@ export default function HomepagePage() {
     section?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const syncSchoolQuery = (nextSchool: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (nextSchool) {
+      params.set('school', nextSchool);
+    } else {
+      params.delete('school');
+    }
+    const nextQuery = params.toString();
+    router.replace(nextQuery ? `${window.location.pathname}?${nextQuery}` : window.location.pathname, {
+      scroll: false,
+    });
+  };
+
   const handleSearch = () => {
     setSchoolFilter(resolvedSchoolFilter);
+    syncSchoolQuery(resolvedSchoolFilter);
     scrollToFeatured();
   };
 
   const handleSchoolCardSelect = (schoolShortName: string) => {
     setSchoolFilter(schoolShortName);
     setSelectedSchool(filterToHeroSchoolMap[schoolShortName] ?? ALL_UNIVERSITIES_OPTION);
+    syncSchoolQuery(schoolShortName);
     scrollToFeatured();
   };
 
   const handleFeaturedFilterChange = (nextFilter: string) => {
     setSchoolFilter(nextFilter);
     setSelectedSchool(filterToHeroSchoolMap[nextFilter] ?? ALL_UNIVERSITIES_OPTION);
+    syncSchoolQuery(nextFilter);
+  };
+
+  const handleResetToAllSchools = () => {
+    setSchoolFilter(ALL_SCHOOLS_FILTER);
+    setSelectedSchool(ALL_UNIVERSITIES_OPTION);
+    syncSchoolQuery(ALL_SCHOOLS_FILTER);
   };
 
   return (
@@ -237,7 +262,9 @@ export default function HomepagePage() {
           schoolFilter={schoolFilter}
           schoolFilters={schoolFilters}
           searchQuery={searchQuery}
+          onSearchQueryChange={setSearchQuery}
           onSchoolFilterChange={handleFeaturedFilterChange}
+          onResetToAllSchools={handleResetToAllSchools}
         />
         <AgentCTABanner />
       </main>

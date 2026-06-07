@@ -9,7 +9,7 @@ import { authenticateStudentAuthAccount } from '@/server/studentAuthStore';
 import { recordSessionActivity } from '@/server/adminStore';
 
 type LoginPayload = {
-  email?: string;
+  identifier?: string;
   password?: string;
 };
 
@@ -21,15 +21,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Invalid JSON payload' }, { status: 400 });
   }
 
-  const email = payload.email?.trim().toLowerCase() || '';
+  const identifier = payload.identifier?.trim() || '';
   const password = payload.password || '';
-  if (!email || !password) {
-    return NextResponse.json({ ok: false, error: 'email and password are required' }, { status: 400 });
+  if (!identifier || !password) {
+    return NextResponse.json(
+      { ok: false, error: 'Email or phone and password are required' },
+      { status: 400 }
+    );
   }
 
-  const account = await authenticateStudentAuthAccount(email, password);
+  const account = await authenticateStudentAuthAccount(identifier, password);
   if (!account) {
-    return NextResponse.json({ ok: false, error: 'Invalid email or password' }, { status: 401 });
+    return NextResponse.json(
+      { ok: false, error: 'Account not found or wrong email/phone/password.' },
+      { status: 401 }
+    );
   }
 
   const secret = getStudentSessionSecret();

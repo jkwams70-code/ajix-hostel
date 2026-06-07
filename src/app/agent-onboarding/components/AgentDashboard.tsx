@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   BadgeCheck,
@@ -23,6 +23,7 @@ import {
   Trash2,
   User,
   X,
+  XCircle,
 } from 'lucide-react';
 import AppLogo from '@/components/ui/AppLogo';
 import BrandWordmark from '@/components/ui/BrandWordmark';
@@ -41,7 +42,10 @@ import {
   normalizeSchoolName,
 } from '@/lib/listingOptions';
 import { distributeAvailabilityByRoomType, getRoomAvailability } from '@/lib/roomAvailability';
-import { AGENT_SUBSCRIPTION_PLANS } from '@/lib/monetizationPlans';
+import {
+  AGENT_SUBSCRIPTION_PLANS,
+  findAgentPlanByLabel,
+} from '@/lib/monetizationPlans';
 import type {
   AgentAgencyProfile,
   AgentListingDetails,
@@ -60,7 +64,8 @@ type Props = {
     effectiveStatus: 'active' | 'due_soon' | 'expired' | 'inactive';
     daysLeft: number | null;
     status: 'active' | 'inactive';
-    source: 'default' | 'manual' | 'trial' | 'subscription';
+    source: 'default' | 'manual' | 'trial' | 'promo' | 'subscription';
+    planLabel: string;
     startsAt: string | null;
     endsAt: string | null;
     updatedAt: string | null;
@@ -86,6 +91,20 @@ type Props = {
       reviewNote: string;
     }>;
   } | null;
+  agentModeration?: {
+    status: 'active' | 'suspended' | 'pending';
+    suspendReason?: string;
+    deleteRequestedAt?: string;
+    deleteDueAt?: string;
+    deleteReason?: string;
+  } | null;
+  resolvedListingStatuses?: Array<{
+    id: string;
+    externalRef?: string;
+    name?: string;
+    status: 'active' | 'pending' | 'rejected' | 'draft' | 'booked' | 'halted' | 'expired';
+    haltReason?: string;
+  }>;
   bookings: Array<{
     id: string;
     listingId: string;
@@ -178,6 +197,39 @@ type SupportThread = {
   updatedAt: string;
 };
 
+const AGENT_SUPPORT_SEEN_KEY = 'ajix_agent_support_seen_at_v1';
+
+function readSupportSeenAt(key: string): number {
+  if (typeof window === 'undefined') {
+    return 0;
+  }
+  const value = Number(window.localStorage.getItem(key));
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function writeSupportSeenAt(key: string, value: number) {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  window.localStorage.setItem(key, String(value));
+}
+
+function getLatestAdminMessageTimestamp(threads: SupportThread[]): number {
+  let latest = 0;
+  threads.forEach((thread) => {
+    thread.messages.forEach((message) => {
+      if (message.senderRole !== 'admin') {
+        return;
+      }
+      const timestamp = new Date(message.createdAt).getTime();
+      if (Number.isFinite(timestamp) && timestamp > latest) {
+        latest = timestamp;
+      }
+    });
+  });
+  return latest;
+}
+
 function formatDate(dateText: string): string {
   const parsed = new Date(dateText);
   if (Number.isNaN(parsed.getTime())) {
@@ -208,33 +260,76 @@ function formatDateTime(dateText?: string | null): string {
   });
 }
 
+function splitPaymentInstructions(value?: string | null) {
+  const lines = String(value || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const firstLine = lines[0] || '';
+  const hasRecipientLine = /^Send payment to:/i.test(firstLine);
+  return {
+    recipientLine: hasRecipientLine ? firstLine.replace(/^Send payment to:\s*/i, '') : '',
+    instructionLines: hasRecipientLine ? lines.slice(1) : lines,
+  };
+}
+
+function parseRecipientDisplay(value: string) {
+  const trimmed = String(value || '').trim();
+  const match = trimmed.match(/^(.*?)\s*\((.*?)\)$/);
+  if (!match) {
+    return { primary: trimmed, secondary: '' };
+  }
+  const first = match[1].trim();
+  const second = match[2].trim();
+  const digitCount = (text: string) => (text.match(/\d/g) || []).length;
+  return digitCount(second) >= digitCount(first)
+    ? { primary: second, secondary: first }
+    : { primary: first, secondary: second };
+}
+
 function formatCurrencyAmount(amount: number): string {
   return `GHS ${amount.toLocaleString()}`;
 }
 
-function listingStatusLabel(status: StoredAgentListing['status']): string {
-  if (status === 'pending_review') {
-    return 'Pending Review';
+function normalizeLookupKey(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function listingStatusLabel(status: string, subscriptionActive?: boolean): string {
+  // Unified labels: live, draft, fully booked, expired, halted
+  if (status === 'pending_review') return 'Draft';
+  if (status === 'halted') return 'Halted';
+  if (status === 'rejected') return 'Rejected';
+  if (status === 'booked') return 'Fully Booked';
+
+  // For 'active' or other live-like statuses, reflect subscription state
+  if (status === 'active') {
+    if (subscriptionActive === false) return 'Expired';
+    return 'Live';
   }
-  if (status === 'halted') {
-    return 'Halted by Admin';
-  }
-  if (status === 'rejected') {
-    return 'Rejected';
-  }
+
+  // Draft: listings that are not active and not halted/rejected
+  if (status === 'draft') return 'Draft';
+
+  // Fallback: if subscription not active, show Draft, otherwise Live
+  if (subscriptionActive === false) return 'Draft';
   return 'Live';
 }
 
-function listingStatusBadgeClass(status: StoredAgentListing['status']): string {
-  if (status === 'pending_review') {
-    return 'bg-amber-500 text-white';
+function listingStatusBadgeClass(status: string, subscriptionActive?: boolean): string {
+  // Map unified labels to badge classes
+  if (status === 'pending_review') return 'bg-slate-500 text-white';
+  if (status === 'halted') return 'bg-slate-700 text-white';
+  if (status === 'rejected') return 'bg-red-500 text-white';
+  if (status === 'booked') return 'bg-red-500 text-white';
+
+  if (status === 'active') {
+    if (subscriptionActive === false) return 'bg-slate-500 text-white'; // expired
+    return 'bg-emerald-500 text-white';
   }
-  if (status === 'halted') {
-    return 'bg-slate-700 text-white';
-  }
-  if (status === 'rejected') {
-    return 'bg-red-500 text-white';
-  }
+
+  if (status === 'draft' || subscriptionActive === false) return 'bg-slate-500 text-white';
+
   return 'bg-emerald-500 text-white';
 }
 
@@ -244,6 +339,48 @@ function listingHaltReason(status: StoredAgentListing['status'], reason?: string
   }
   const normalized = (reason || '').trim();
   return normalized || 'Temporarily hidden by admin.';
+}
+
+const AGENT_PLAN_ACCENTS: Record<string, { border: string; bg: string; pill: string; text: string; chip: string }> = {
+  free: {
+    border: 'border-slate-200',
+    bg: 'bg-slate-50/60',
+    pill: 'bg-slate-100 text-slate-700 border-slate-200',
+    text: 'text-slate-700',
+    chip: 'bg-slate-900 text-white',
+  },
+  pro: {
+    border: 'border-sky-300',
+    bg: 'bg-sky-50/70',
+    pill: 'bg-sky-100 text-sky-800 border-sky-200',
+    text: 'text-sky-800',
+    chip: 'bg-sky-600 text-white',
+  },
+  plus: {
+    border: 'border-emerald-300',
+    bg: 'bg-emerald-50/70',
+    pill: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+    text: 'text-emerald-800',
+    chip: 'bg-emerald-600 text-white',
+  },
+  elite: {
+    border: 'border-amber-300',
+    bg: 'bg-amber-50/75',
+    pill: 'bg-amber-100 text-amber-800 border-amber-200',
+    text: 'text-amber-800',
+    chip: 'bg-amber-500 text-slate-950',
+  },
+  unlimited: {
+    border: 'border-rose-300',
+    bg: 'bg-rose-50/75',
+    pill: 'bg-rose-100 text-rose-800 border-rose-200',
+    text: 'text-rose-800',
+    chip: 'bg-rose-600 text-white',
+  },
+};
+
+function getAgentPlanAccent(planId: string) {
+  return AGENT_PLAN_ACCENTS[planId] || AGENT_PLAN_ACCENTS.free;
 }
 
 function getListingRoomAvailability(entry: StoredAgentListing) {
@@ -282,6 +419,8 @@ export default function AgentDashboard({
   session,
   profile,
   subscription,
+  agentModeration,
+  resolvedListingStatuses = [],
   bookings,
   onAddListing,
   onUpdateProfile,
@@ -298,21 +437,26 @@ export default function AgentDashboard({
     (sum, listing) => sum + listing.rooms.reduce((roomSum, room) => roomSum + (room.totalRooms || 0), 0),
     0
   );
-  const pendingCount = listings.filter((listing) => listing.status === 'pending_review').length;
-  const subscriptionActive = subscription ? subscription.isActive : true;
+  const draftCount = listings.filter(
+    (listing) => listing.status === 'draft' || listing.status === 'pending_review'
+  ).length;
+  const subscriptionActive = subscription ? subscription.isActive : false;
   const subscriptionPlans = AGENT_SUBSCRIPTION_PLANS;
   const planById = useMemo(
     () => new Map(subscriptionPlans.map((plan) => [plan.id, plan])),
     [subscriptionPlans]
   );
-  const allPlanFeatures = useMemo(
-    () =>
-      Array.from(
-        new Set(subscriptionPlans.flatMap((plan) => plan.features))
-      ),
-    [subscriptionPlans]
-  );
   const currentPlanId = useMemo(() => {
+    if (subscription?.planLabel) {
+      const byLabel = subscriptionPlans.find((plan) =>
+        plan.label.toLowerCase() === subscription.planLabel.toLowerCase() ||
+        subscription.planLabel.toLowerCase().includes(plan.label.toLowerCase())
+      );
+      if (byLabel) {
+        return byLabel.id;
+      }
+    }
+
     const activatedRequest = subscription?.renewalRequests?.find(
       (entry) => entry.status === 'activated'
     );
@@ -329,12 +473,24 @@ export default function AgentDashboard({
       return lowestPaidPlan?.id || 'free';
     }
     return 'free';
-  }, [subscription?.renewalRequests, subscription?.source, subscriptionPlans]);
+  }, [subscription?.planLabel, subscription?.renewalRequests, subscription?.source, subscriptionPlans]);
   const currentPlan = planById.get(currentPlanId) || subscriptionPlans[0];
   const currentPlanRank = currentPlan?.rank ?? 0;
+  const latestRenewalRequest = subscription?.renewalRequests?.[0] || null;
+  const subscriptionProcessActive = Boolean(
+    latestRenewalRequest && ['pending', 'accepted', 'transaction_submitted'].includes(latestRenewalRequest.status)
+  );
+  const currentStatusTone =
+    latestRenewalRequest?.status === 'activated'
+      ? 'border-emerald-200 bg-emerald-50 text-emerald-900 shadow-sm shadow-emerald-100'
+      : subscriptionProcessActive
+        ? 'border-amber-300 bg-amber-50 text-amber-950 shadow-sm shadow-amber-100'
+        : 'border-slate-200 bg-slate-50 text-slate-600';
   const subscriptionSignalKey = useMemo(() => {
     const requests = subscription?.renewalRequests ?? [];
-    const signalRequests = requests.filter((entry) => entry.status !== 'pending');
+    const signalRequests = requests.filter(
+      (entry) => entry.status === 'accepted' || entry.status === 'rejected' || entry.status === 'activated'
+    );
     if (signalRequests.length === 0) {
       return null;
     }
@@ -372,6 +528,8 @@ export default function AgentDashboard({
   const [supportOpen, setSupportOpen] = useState(false);
   const [supportThreads, setSupportThreads] = useState<SupportThread[]>([]);
   const [supportLoading, setSupportLoading] = useState(false);
+  const supportLoadedRef = useRef(false);
+  const [supportSeenAt, setSupportSeenAt] = useState<number>(() => readSupportSeenAt(AGENT_SUPPORT_SEEN_KEY));
   const [supportSubject, setSupportSubject] = useState('');
   const [supportMessageDraft, setSupportMessageDraft] = useState('');
   const [supportReplyDrafts, setSupportReplyDrafts] = useState<Record<string, string>>({});
@@ -381,14 +539,127 @@ export default function AgentDashboard({
   const [renewalSubmitting, setRenewalSubmitting] = useState(false);
   const [renewalFeedback, setRenewalFeedback] = useState<string | null>(null);
   const [seenSubscriptionSignalKey, setSeenSubscriptionSignalKey] = useState<string | null>(null);
+  const [paymentDetailsRequestId, setPaymentDetailsRequestId] = useState<string | null>(null);
   const [transactionRequestId, setTransactionRequestId] = useState<string | null>(null);
   const [transactionIdDraft, setTransactionIdDraft] = useState('');
   const [transactionProofDraft, setTransactionProofDraft] = useState('');
   const [transactionNoteDraft, setTransactionNoteDraft] = useState('');
+  const renewalFeedbackTimerRef = useRef<number | null>(null);
+  const agentSupportSeenKey = useMemo(
+    () =>
+      session.email ? `${AGENT_SUPPORT_SEEN_KEY}:${session.email.toLowerCase()}` : AGENT_SUPPORT_SEEN_KEY,
+    [session.email]
+  );
   const confirmPlan = confirmPlanId ? planById.get(confirmPlanId) || null : null;
   const hasUnreadSubscriptionSignal = Boolean(
     subscriptionSignalKey && subscriptionSignalKey !== seenSubscriptionSignalKey
   );
+  const suspensionReason = useMemo(() => {
+    const directReason = agentModeration?.suspendReason?.trim() || '';
+    if (directReason && directReason.toLowerCase() !== 'suspended by admin') {
+      return directReason;
+    }
+
+    const suspensionThread = supportThreads.find(
+      (thread) => thread.subject.trim().toLowerCase() === 'account suspended'
+    );
+    const latestAdminMessage = suspensionThread?.messages
+      .slice()
+      .reverse()
+      .find((message) => message.senderRole === 'admin' && message.content.trim().length > 0)?.content;
+    const reasonMatch = latestAdminMessage?.match(/(?:^|\s)Reason:\s*(.+)$/i);
+    const parsedReason = reasonMatch?.[1]?.trim().replace(/[.。]+$/, '').trim() || '';
+    return parsedReason;
+  }, [agentModeration?.suspendReason, supportThreads]);
+  const deletionReason = useMemo(() => {
+    const directReason = agentModeration?.deleteReason?.trim() || '';
+    if (directReason) {
+      return directReason;
+    }
+
+    const deletionThread = supportThreads.find(
+      (thread) => thread.subject.trim().toLowerCase() === 'account scheduled for deletion'
+    );
+    const latestAdminMessage = deletionThread?.messages
+      .slice()
+      .reverse()
+      .find((message) => message.senderRole === 'admin' && message.content.trim().length > 0)?.content;
+    const reasonMatch = latestAdminMessage?.match(/(?:^|\s)Reason:\s*(.+)$/i);
+    const parsedReason = reasonMatch?.[1]?.trim().replace(/[.ã€‚]+$/, '').trim() || '';
+    return parsedReason;
+  }, [agentModeration?.deleteReason, supportThreads]);
+  const hasUnreadSupportMessages = useMemo(
+    () => getLatestAdminMessageTimestamp(supportThreads) > supportSeenAt,
+    [supportThreads, supportSeenAt]
+  );
+  const resolvedListingStatusByKey = useMemo(() => {
+    const map = new Map<string, { status: string; haltReason?: string }>();
+    resolvedListingStatuses.forEach((item) => {
+      const nextStatus = {
+        status: item.status,
+        haltReason: item.haltReason,
+      };
+      map.set(item.id, nextStatus);
+      if (item.externalRef?.trim()) {
+        map.set(item.externalRef.trim(), nextStatus);
+      }
+      if (item.name?.trim()) {
+        map.set(normalizeLookupKey(item.name), nextStatus);
+      }
+    });
+    return map;
+  }, [resolvedListingStatuses]);
+
+  const resolveListingStatus = useCallback(
+    (entry: StoredAgentListing) => {
+      const resolved =
+        resolvedListingStatusByKey.get(entry.id) ||
+        resolvedListingStatusByKey.get(normalizeLookupKey(entry.listing.hostelName || ''));
+      return {
+        status: resolved?.status || entry.status,
+        haltReason: resolved?.haltReason || entry.haltReason,
+      };
+    },
+    [resolvedListingStatusByKey]
+  );
+
+  const showRenewalFeedback = (message: string) => {
+    if (renewalFeedbackTimerRef.current !== null) {
+      window.clearTimeout(renewalFeedbackTimerRef.current);
+    }
+    setRenewalFeedback(message);
+    renewalFeedbackTimerRef.current = window.setTimeout(() => {
+      setRenewalFeedback(null);
+      renewalFeedbackTimerRef.current = null;
+    }, 5000);
+  };
+
+  const openPaymentDetailsModal = (requestId: string) => {
+    setPaymentDetailsRequestId(requestId);
+    setTransactionIdDraft('');
+    setTransactionProofDraft('');
+    setTransactionNoteDraft('');
+    setRenewalFeedback(null);
+  };
+
+  const closePaymentDetailsModal = () => {
+    if (renewalSubmitting) {
+      return;
+    }
+    setPaymentDetailsRequestId(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (renewalFeedbackTimerRef.current !== null) {
+        window.clearTimeout(renewalFeedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    setSupportSeenAt(readSupportSeenAt(agentSupportSeenKey));
+  }, [agentSupportSeenKey]);
 
   const editingEntry = useMemo(
     () => listings.find((entry) => entry.id === draft?.listingId) ?? null,
@@ -397,6 +668,10 @@ export default function AgentDashboard({
   const viewingEntry = useMemo(
     () => listings.find((entry) => entry.id === viewerListingId) ?? null,
     [listings, viewerListingId]
+  );
+  const resolvedViewingEntry = useMemo(
+    () => (viewingEntry ? resolveListingStatus(viewingEntry) : null),
+    [viewingEntry, resolveListingStatus]
   );
   const viewingRoomAvailabilityByType = useMemo(() => {
     if (!viewingEntry) {
@@ -686,6 +961,19 @@ export default function AgentDashboard({
     updateDraftListing('photos', nextPhotos);
   };
 
+  const setCoverPhotoAtIndex = (index: number) => {
+    if (!draft) {
+      return;
+    }
+    const selectedPhoto = draft.listing.photos[index];
+    if (!selectedPhoto) {
+      return;
+    }
+
+    const nextPhotos = [selectedPhoto, ...draft.listing.photos.filter((_, idx) => idx !== index)];
+    updateDraftListing('photos', nextPhotos);
+  };
+
   const removeRoomPhotoAtIndex = (roomId: string, photoIndex: number) => {
     if (!draft) {
       return;
@@ -928,13 +1216,10 @@ export default function AgentDashboard({
   const submitRenewalRequest = async (planId: string) => {
     const plan = planById.get(planId);
     if (!plan || !plan.isPaid) {
-      setRenewalFeedback('Only paid subscription plans can be requested.');
+      showRenewalFeedback('Only paid subscription plans can be requested.');
       return;
     }
 
-    setConfirmPlanId(null);
-    setTransactionRequestId(null);
-    setSubscriptionModalOpen(false);
     setRenewalSubmitting(true);
     setRenewalFeedback(null);
     try {
@@ -948,15 +1233,17 @@ export default function AgentDashboard({
         note: `${currentPlan?.label || 'Free'} to ${plan.label} request`,
       });
       if (!result.ok) {
-        setRenewalFeedback(
+        showRenewalFeedback(
           result.error || 'Unable to submit subscription request. Please try again.'
         );
+        setConfirmPlanId(null);
         return;
       }
-      setRenewalFeedback(
+      showRenewalFeedback(
         'Subscription request sent successfully. You will receive a response shortly.'
       );
       setConfirmPlanId(null);
+      setSubscriptionModalOpen(false);
     } finally {
       setRenewalSubmitting(false);
     }
@@ -964,9 +1251,14 @@ export default function AgentDashboard({
 
   const openTransactionModal = (requestId: string) => {
     setTransactionRequestId(requestId);
+    setPaymentDetailsRequestId(null);
     setTransactionIdDraft('');
     setTransactionProofDraft('');
     setTransactionNoteDraft('');
+  };
+
+  const openPaymentAndTransactionFlow = (requestId: string) => {
+    openPaymentDetailsModal(requestId);
   };
 
   const closeTransactionModal = () => {
@@ -981,12 +1273,9 @@ export default function AgentDashboard({
 
   const submitTransactionDetails = async () => {
     if (!transactionRequestId || !transactionIdDraft.trim() || !transactionProofDraft.trim()) {
-      setRenewalFeedback('Enter transaction ID and upload screenshot before confirming.');
+      showRenewalFeedback('Enter transaction ID and upload screenshot before confirming.');
       return;
     }
-    setTransactionRequestId(null);
-    setConfirmPlanId(null);
-    setSubscriptionModalOpen(false);
     setRenewalSubmitting(true);
     setRenewalFeedback(null);
     try {
@@ -998,14 +1287,17 @@ export default function AgentDashboard({
         note: transactionNoteDraft.trim() || undefined,
       });
       if (!result.ok) {
-        setRenewalFeedback(
+        showRenewalFeedback(
           result.error || 'Unable to send transaction details. Please try again.'
         );
         return;
       }
-      setRenewalFeedback(
+      showRenewalFeedback(
         'Your transaction details have been sent successfully. Expect a response shortly.'
       );
+      setTransactionRequestId(null);
+      setConfirmPlanId(null);
+      setSubscriptionModalOpen(false);
     } finally {
       setRenewalSubmitting(false);
     }
@@ -1018,9 +1310,11 @@ export default function AgentDashboard({
     setSeenSubscriptionSignalKey(subscriptionSignalKey || null);
   }, [subscriptionModalOpen, subscriptionSignalKey]);
 
-  const loadSupportThreads = async () => {
+  const loadSupportThreads = useCallback(async () => {
     try {
-      setSupportLoading(true);
+      if (!supportLoadedRef.current) {
+        setSupportLoading(true);
+      }
       const response = await fetch('/api/support?role=agent', { cache: 'no-store' });
       if (!response.ok) {
         return;
@@ -1031,11 +1325,37 @@ export default function AgentDashboard({
       };
       if (payload.ok && Array.isArray(payload.data?.threads)) {
         setSupportThreads(payload.data.threads);
+        supportLoadedRef.current = true;
       }
     } finally {
-      setSupportLoading(false);
+      if (!supportLoadedRef.current) {
+        setSupportLoading(false);
+      }
     }
-  };
+  }, []);
+
+  const markSupportMessagesSeen = useCallback(() => {
+    const nextSeenAt = Date.now();
+    setSupportSeenAt(nextSeenAt);
+    writeSupportSeenAt(agentSupportSeenKey, nextSeenAt);
+  }, [agentSupportSeenKey]);
+
+  useEffect(() => {
+    if (!session.email) {
+      setSupportThreads([]);
+      return;
+    }
+    void loadSupportThreads();
+    const pollId = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+      void loadSupportThreads();
+    }, 60000);
+    return () => {
+      window.clearInterval(pollId);
+    };
+  }, [loadSupportThreads, session.email]);
 
   
 
@@ -1047,11 +1367,11 @@ export default function AgentDashboard({
       return;
     }
     if (!selectedFile.type.startsWith('image/')) {
-      setRenewalFeedback('Selected file is not an image.');
+      showRenewalFeedback('Selected file is not an image.');
       return;
     }
     if (selectedFile.size > 6 * 1024 * 1024) {
-      setRenewalFeedback('Screenshot is too large. Use an image smaller than 6MB.');
+      showRenewalFeedback('Screenshot is too large. Use an image smaller than 6MB.');
       return;
     }
     const reader = new FileReader();
@@ -1141,6 +1461,22 @@ export default function AgentDashboard({
     };
   }, [supportOpen, activeSupportReplyThreadId]);
 
+  const paymentDetailsRequest = paymentDetailsRequestId
+    ? subscription?.renewalRequests?.find((request) => request.id === paymentDetailsRequestId) || null
+    : null;
+  const paymentInstructions = splitPaymentInstructions(paymentDetailsRequest?.adminPaymentInstructions);
+  const paymentDetailsAmount = paymentDetailsRequest
+    ? findAgentPlanByLabel(paymentDetailsRequest.planLabel)?.amount ?? paymentDetailsRequest.amount
+    : 0;
+  const paymentRecipientDisplay = paymentInstructions.recipientLine
+    ? parseRecipientDisplay(paymentInstructions.recipientLine)
+    : paymentDetailsRequest?.adminPaymentPhone
+      ? parseRecipientDisplay(paymentDetailsRequest.adminPaymentPhone)
+      : null;
+  const transactionRequest = transactionRequestId
+    ? subscription?.renewalRequests?.find((request) => request.id === transactionRequestId) || null
+    : null;
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-violet-50 via-slate-50 to-amber-50">
       <header className="bg-white/90 backdrop-blur-sm border-b border-slate-100 sticky top-0 z-40">
@@ -1176,25 +1512,26 @@ export default function AgentDashboard({
               type="button"
               onClick={() => {
                 setSupportOpen(true);
+                markSupportMessagesSeen();
                 void loadSupportThreads();
               }}
               aria-label="Messages"
-              className="text-xs font-semibold text-violet-700 hover:text-violet-800 border border-violet-200 rounded-lg bg-white flex items-center justify-center sm:justify-start gap-0 sm:gap-1.5 w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-2"
+              className="relative text-xs font-semibold text-violet-700 hover:text-violet-800 border border-violet-200 rounded-lg bg-white flex items-center justify-center sm:justify-start gap-0 sm:gap-1.5 w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-2"
             >
               <MessageCircle size={13} />
               <span className="hidden sm:inline">Messages</span>
+              {hasUnreadSupportMessages ? (
+                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
+              ) : null}
             </button>
             <button
               type="button"
               onClick={openSubscriptionModal}
-              aria-label="Subscription"
-              className="relative text-xs font-semibold text-amber-700 hover:text-amber-800 border border-amber-200 rounded-lg bg-white flex items-center justify-center sm:justify-start gap-0 sm:gap-1.5 w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-2"
+              aria-label="Subscriptions"
+              className="text-xs font-semibold text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg bg-white flex items-center justify-center sm:justify-start gap-0 sm:gap-1.5 w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-2"
             >
-              {hasUnreadSubscriptionSignal ? (
-                <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-emerald-500" />
-              ) : null}
               <CreditCard size={13} />
-              <span className="hidden sm:inline">Subscription</span>
+              <span className="hidden sm:inline">Subscriptions</span>
             </button>
             <button
               type="button"
@@ -1213,6 +1550,24 @@ export default function AgentDashboard({
         {renewalFeedback ? (
           <div className="mb-4 rounded-xl border border-violet-200 bg-violet-50 px-4 py-2.5">
             <p className="text-sm font-semibold text-violet-800">{renewalFeedback}</p>
+          </div>
+        ) : null}
+        {agentModeration?.status === 'pending' ? (
+          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+            <p className="text-sm font-bold text-amber-900">Verification pending</p>
+            <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+              Your account details have been sent to admin for review. You can use your dashboard now,
+              but your profile is not verified yet.
+            </p>
+          </div>
+        ) : null}
+        {agentModeration?.deleteDueAt ? (
+          <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">
+            <p className="text-sm font-bold text-rose-900">Account scheduled for deletion</p>
+            <p className="text-xs text-rose-800 mt-1 leading-relaxed">
+              Your account has been marked for deletion and will be removed after the 24-hour window unless admin reactivates it first.
+              {deletionReason ? ` Reason: ${deletionReason}` : ''}
+            </p>
           </div>
         ) : null}
         <section className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 mb-6">
@@ -1240,7 +1595,7 @@ export default function AgentDashboard({
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <StatCard label="Listings" value={String(listings.length)} icon={Home} />
-              <StatCard label="Pending" value={String(pendingCount)} icon={CheckCircle2} />
+              <StatCard label="Draft" value={String(draftCount)} icon={CheckCircle2} />
               <StatCard label="Total Rooms" value={String(totalRooms)} icon={BedDouble} />
             </div>
           </div>
@@ -1278,6 +1633,34 @@ export default function AgentDashboard({
                       <p className="text-xs text-slate-500">Profile photo</p>
                     </div>
                   </div>
+                  {agentModeration?.status === 'suspended' ? (
+                    <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2">
+                      <p className="text-[11px] font-black uppercase tracking-[0.2em] text-rose-700">Suspended</p>
+                      {suspensionReason ? (
+                        <p className="mt-1 text-xs font-semibold text-rose-900">{suspensionReason}</p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {agentModeration?.deleteDueAt ? (
+                    <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2">
+                      <p className="text-[11px] font-black uppercase tracking-[0.2em] text-rose-700">
+                        Deletion pending
+                      </p>
+                      <p className="mt-1 text-xs font-semibold text-rose-900">
+                        {deletionReason || '24-hour deletion notice issued.'}
+                      </p>
+                    </div>
+                  ) : null}
+                  {agentModeration?.status === 'pending' ? (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
+                      <p className="text-[11px] font-black uppercase tracking-[0.2em] text-amber-700">
+                        Pending Verification
+                      </p>
+                      <p className="mt-1 text-xs font-semibold text-amber-900">
+                        Admin is reviewing your account details.
+                      </p>
+                    </div>
+                  ) : null}
                   <ProfileRow icon={Building2} label={profile.agency.agencyName || '-'} />
                   <ProfileRow icon={Phone} label={profile.agency.phone || '-'} />
                   <ProfileRow icon={MessageCircle} label={profile.agency.whatsapp || '-'} />
@@ -1289,7 +1672,11 @@ export default function AgentDashboard({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <p className="text-sm text-slate-500">Your agency profile has not been completed yet.</p>
+                  <p className="text-sm text-slate-500">
+                    {agentModeration?.status === 'pending'
+                      ? 'Your account is pending verification. Complete your agency profile so admin can review it.'
+                      : 'Your agency profile has not been completed yet.'}
+                  </p>
                   <button type="button" onClick={onAddListing} className="btn-primary text-xs px-3.5 py-2.5">
                     Complete Setup
                   </button>
@@ -1437,12 +1824,13 @@ export default function AgentDashboard({
                       entry.rooms[0]?.period || entry.listing.period || DEFAULT_PRICE_PERIOD
                     );
                     const availability = getListingRoomAvailability(entry);
+                    const listingState = resolveListingStatus(entry);
 
                     return (
                       <article
                         key={entry.id}
                         className={`relative bg-white rounded-2xl border border-slate-100 overflow-hidden shadow-sm cursor-pointer hover:shadow-md transition-shadow ${
-                          entry.status === 'halted' ? 'ring-1 ring-slate-300' : ''
+                          listingState.status === 'halted' ? 'ring-1 ring-slate-300' : ''
                         }`}
                         onClick={() => openViewer(entry)}
                         onKeyDown={(event) => {
@@ -1460,32 +1848,32 @@ export default function AgentDashboard({
                               src={cover}
                               alt={entry.listing.hostelName}
                               fill
-                              className={`object-cover ${entry.status === 'halted' ? 'blur-[2px]' : ''}`}
+                              className="object-cover"
                               sizes="(max-width: 768px) 100vw, 50vw"
                             />
                           ) : (
-                            <div className={`w-full h-full flex items-center justify-center text-xs text-slate-500 ${entry.status === 'halted' ? 'blur-[2px]' : ''}`}>
+                            <div className="w-full h-full flex items-center justify-center text-xs text-slate-500">
                               No Photo
                             </div>
                           )}
                           <span
-                            className={`absolute top-3 left-3 text-xs font-bold px-2.5 py-1 rounded-full ${listingStatusBadgeClass(entry.status)}`}
+                            className={`absolute top-3 left-3 text-xs font-bold px-2.5 py-1 rounded-full ${listingStatusBadgeClass(listingState.status, subscriptionActive)}`}
                           >
-                            {listingStatusLabel(entry.status)}
+                            {listingStatusLabel(listingState.status, subscriptionActive)}
                           </span>
                           {!subscriptionActive ? (
                             <span className="absolute top-3 right-3 text-[11px] font-semibold px-2 py-1 rounded-md bg-red-600 text-white shadow-sm">
-                              Hidden (Subscription)
+                              Subscribe to publish
                             </span>
                           ) : null}
-                          {entry.status === 'halted' && (
+                          {listingState.status === 'halted' && (
                             <span className="absolute top-11 left-3 max-w-[80%] text-[11px] font-semibold px-2 py-1 rounded-md bg-white/95 text-slate-700 border border-slate-200 shadow-sm">
-                              {listingHaltReason(entry.status, entry.haltReason)}
+                              {listingHaltReason(listingState.status as StoredAgentListing['status'], listingState.haltReason)}
                             </span>
                           )}
                         </div>
 
-                        <div className={`p-4 ${entry.status === 'halted' ? 'blur-[1.5px]' : ''}`}>
+                        <div className="p-4">
                           <h3 className="font-display text-base font-bold text-slate-900 truncate">
                             {entry.listing.hostelName || 'Untitled Hostel'}
                           </h3>
@@ -1618,7 +2006,7 @@ export default function AgentDashboard({
                   <h3 className="font-display text-2xl sm:text-3xl font-black">
                     {viewingEntry.listing.hostelName || 'Untitled Hostel'}
                   </h3>
-                  {viewingEntry.status !== 'pending_review' && (
+                  {resolvedViewingEntry?.status !== 'draft' && (
                     <BadgeCheck size={20} className="text-violet-300" />
                   )}
                 </div>
@@ -1637,21 +2025,23 @@ export default function AgentDashboard({
                   </span>
                   <span
                     className={`px-2.5 py-1 rounded-full font-semibold ${
-                      viewingEntry.status === 'pending_review'
-                        ? 'bg-amber-100 text-amber-700'
-                        : viewingEntry.status === 'halted'
+                      !subscriptionActive && resolvedViewingEntry?.status !== 'draft' && resolvedViewingEntry?.status !== 'halted' && resolvedViewingEntry?.status !== 'rejected'
+                        ? 'bg-slate-200 text-slate-700'
+                        : resolvedViewingEntry?.status === 'draft'
                           ? 'bg-slate-200 text-slate-700'
-                          : viewingEntry.status === 'rejected'
-                            ? 'bg-red-100 text-red-700'
-                            : 'bg-emerald-100 text-emerald-700'
+                          : resolvedViewingEntry?.status === 'halted'
+                            ? 'bg-slate-200 text-slate-700'
+                            : resolvedViewingEntry?.status === 'rejected'
+                              ? 'bg-red-100 text-red-700'
+                              : 'bg-emerald-100 text-emerald-700'
                     }`}
                   >
-                    {listingStatusLabel(viewingEntry.status)}
+                    {listingStatusLabel(resolvedViewingEntry?.status || viewingEntry.status, subscriptionActive)}
                   </span>
                   </div>
-                  {viewingEntry.status === 'halted' && (
+                  {resolvedViewingEntry?.status === 'halted' && (
                     <div className="px-2.5 py-1.5 rounded-md bg-slate-100 text-slate-600 font-medium inline-block">
-                      Reason: {listingHaltReason(viewingEntry.status, viewingEntry.haltReason)}
+                      Reason: {listingHaltReason(resolvedViewingEntry.status as StoredAgentListing['status'], resolvedViewingEntry.haltReason)}
                     </div>
                   )}
                 </div>
@@ -2118,22 +2508,44 @@ export default function AgentDashboard({
               </Field>
 
               <div>
-                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Photos</p>
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Photos</p>
+                  <p className="text-xs text-slate-400">Tap an image to set it as the cover</p>
+                </div>
                 <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
                   {draft.listing.photos.map((photo, index) => (
                     <div
                       key={`edit-photo-${index}`}
-                      className="relative aspect-square rounded-lg overflow-hidden border border-slate-200 bg-slate-100"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setCoverPhotoAtIndex(index)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          setCoverPhotoAtIndex(index);
+                        }
+                      }}
+                      className="relative aspect-square rounded-lg overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer focus:outline-none focus:ring-2 focus:ring-violet-500"
                     >
                       <img src={photo} alt={`Listing photo ${index + 1}`} className="w-full h-full object-cover" />
                       <button
                         type="button"
-                        onClick={() => removePhotoAtIndex(index)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          removePhotoAtIndex(index);
+                        }}
                         className="absolute top-1 right-1 w-6 h-6 rounded-full bg-white/90 text-slate-600 hover:text-red-600 flex items-center justify-center border border-slate-200"
                         aria-label="Remove photo"
                       >
                         <X size={12} />
                       </button>
+                      <span
+                        className={`absolute bottom-1 left-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-white ${
+                          index === 0 ? 'bg-violet-600' : 'bg-slate-700/80'
+                        }`}
+                      >
+                        {index === 0 ? 'Cover' : 'Tap to set cover'}
+                      </span>
                     </div>
                   ))}
                   <label className="aspect-square rounded-lg border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 transition-colors flex items-center justify-center cursor-pointer">
@@ -2381,10 +2793,10 @@ export default function AgentDashboard({
           aria-label="Subscription plans"
         >
           <div
-            className="w-full max-w-4xl bg-white rounded-2xl border border-slate-100 shadow-2xl overflow-hidden"
+            className="w-full max-w-4xl max-h-[calc(100vh-2rem)] bg-white rounded-2xl border border-slate-100 shadow-2xl overflow-hidden flex flex-col"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h3 className="font-display text-lg font-black text-slate-900">Subscription</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -2399,12 +2811,48 @@ export default function AgentDashboard({
                 Close
               </button>
             </div>
-            <div className="p-5 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
               {renewalFeedback ? (
                 <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
                   {renewalFeedback}
                 </p>
               ) : null}
+              <div className={`rounded-xl px-4 py-3 text-xs space-y-1 transition-colors ${currentStatusTone}`}>
+                <p className="font-semibold text-slate-900">Current status</p>
+                <p>
+                  Subscription:{' '}
+                  <span className="font-semibold text-slate-900">{subscription?.planLabel || 'Free'}</span> ·{' '}
+                  {subscription?.isActive ? 'live' : 'inactive'}
+                </p>
+                {latestRenewalRequest ? (
+                  <p>
+                    Latest request:{' '}
+                    <span className="font-semibold text-slate-900">{latestRenewalRequest.planLabel}</span> ·{' '}
+                    {latestRenewalRequest.status === 'accepted'
+                      ? 'Awaiting payment'
+                      : latestRenewalRequest.status === 'transaction_submitted'
+                        ? 'Payment Submitted'
+                        : latestRenewalRequest.status === 'activated'
+                          ? 'Live'
+                          : latestRenewalRequest.status.charAt(0).toUpperCase() +
+                            latestRenewalRequest.status.slice(1)}
+                  </p>
+                ) : null}
+                {latestRenewalRequest && latestRenewalRequest.status !== 'rejected' ? (
+                  <p className="text-[11px] font-medium text-slate-600">
+                    Admin activates within 24 hrs. Contact support if delayed.
+                  </p>
+                ) : null}
+                {latestRenewalRequest?.status === 'accepted' ? (
+                  <button
+                    type="button"
+                    onClick={() => openPaymentDetailsModal(latestRenewalRequest.id)}
+                    className="mt-2 inline-flex items-center justify-center rounded-lg bg-amber-500 px-3 py-2 text-[11px] font-semibold text-slate-950 shadow-sm shadow-amber-200 hover:bg-amber-400"
+                  >
+                    View payment details
+                  </button>
+                ) : null}
+              </div>
               {subscription?.renewalRequests?.length ? (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
                   <p className="text-xs font-bold text-slate-700">Subscription Updates</p>
@@ -2413,12 +2861,12 @@ export default function AgentDashboard({
                       <div key={`sub-update-${request.id}`} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2">
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <p className="text-xs font-semibold text-slate-800">
+                            <p className="text-xs font-semibold text-amber-700">
                               {request.planLabel} | GHS {request.amount.toLocaleString()}
                             </p>
                             <p className="text-[11px] text-slate-500">{formatDateTime(request.submittedAt)}</p>
                           </div>
-                          <span
+                            <span
                             className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
                               request.status === 'activated'
                                 ? 'bg-emerald-100 text-emerald-700'
@@ -2426,40 +2874,22 @@ export default function AgentDashboard({
                                   ? 'bg-blue-100 text-blue-700'
                                   : request.status === 'transaction_submitted'
                                     ? 'bg-violet-100 text-violet-700'
-                                    : request.status === 'rejected'
-                                      ? 'bg-rose-100 text-rose-700'
-                                      : 'bg-amber-100 text-amber-700'
+                                    : request.status === 'rejected' && request.reviewNote?.includes('expired')
+                                      ? 'bg-orange-100 text-orange-700'
+                                      : request.status === 'rejected'
+                                        ? 'bg-rose-100 text-rose-700'
+                                        : 'bg-amber-100 text-amber-700'
                             }`}
                           >
-                            {request.status === 'accepted'
-                              ? 'accepted'
-                              : request.status === 'transaction_submitted'
-                                ? 'transaction sent'
-                                : request.status}
+                            {request.status === 'rejected' && request.reviewNote?.includes('expired')
+                              ? 'expired'
+                              : request.status === 'accepted'
+                                ? 'accepted'
+                                : request.status === 'transaction_submitted'
+                                  ? 'transaction sent'
+                                  : request.status}
                           </span>
                         </div>
-                        {request.status === 'accepted' ? (
-                          <div className="mt-1.5 space-y-1">
-                            <p className="text-[11px] text-slate-600">
-                              Subscription accepted. Click below to complete transaction.
-                            </p>
-                            {request.adminPaymentPhone ? (
-                              <p className="text-[11px] text-slate-600">
-                                Transfer number: <span className="font-semibold">{request.adminPaymentPhone}</span>
-                              </p>
-                            ) : null}
-                            {request.adminPaymentInstructions ? (
-                              <p className="text-[11px] text-slate-500">{request.adminPaymentInstructions}</p>
-                            ) : null}
-                            <button
-                              type="button"
-                              onClick={() => openTransactionModal(request.id)}
-                              className="mt-1 px-2.5 py-1.5 rounded-lg bg-violet-600 text-white text-[11px] font-semibold hover:bg-violet-700"
-                            >
-                              Complete transaction
-                            </button>
-                          </div>
-                        ) : null}
                         {request.status === 'activated' ? (
                           <p className="mt-1.5 text-[11px] text-emerald-700 font-semibold">
                             Subscription completed successfully. Thank you.
@@ -2473,7 +2903,7 @@ export default function AgentDashboard({
                   </div>
                 </div>
               ) : null}
-              <div className="flex flex-col sm:flex-row gap-4 max-h-[65vh] overflow-y-auto sm:overflow-y-visible sm:overflow-x-auto pb-1 pr-1">
+              <div className="flex flex-col sm:flex-row gap-4 overflow-x-auto pb-1 pr-1">
                 {subscriptionPlans.map((plan) => {
                   const isCurrent = plan.id === currentPlanId;
                   const isUpgrade = plan.rank > currentPlanRank;
@@ -2485,18 +2915,15 @@ export default function AgentDashboard({
                       ? 'Upgrade'
                       : 'Subscribe';
                   const canSubmit = plan.isPaid;
-                  const expiryText =
-                    isCurrent && subscription?.endsAt
-                      ? `Expiry: ${formatDateTime(subscription.endsAt)}`
-                      : isCurrent
-                        ? 'No expiry set yet'
-                        : null;
-
+                  const planActionLocked = subscriptionProcessActive || renewalSubmitting || !canSubmit;
+                  const accent = getAgentPlanAccent(plan.id);
+                  const primaryFeature = plan.features[0];
+                  const secondaryFeatures = plan.features.slice(1);
                   return (
                     <div
                       key={`subscription-plan-${plan.id}`}
-                      className={`rounded-xl border w-full sm:flex-shrink-0 sm:w-[280px] ${
-                        isCurrent ? 'border-violet-300 bg-violet-50/60' : 'border-slate-200 bg-white'
+                      className={`group rounded-xl border w-full sm:flex-shrink-0 sm:w-[280px] shadow-sm ${
+                        isCurrent ? `${accent.border} ${accent.bg}` : `${accent.border} bg-white`
                       }`}
                     >
                       <div className="w-full text-left px-4 py-3">
@@ -2504,25 +2931,35 @@ export default function AgentDashboard({
                           <div>
                             <p className="text-sm font-bold text-slate-900">{plan.label}</p>
                             <p className="text-xs text-slate-500 mt-0.5">{plan.description}</p>
+                            {primaryFeature ? (
+                              <span
+                                className={`mt-2 inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.12em] ${accent.pill}`}
+                              >
+                                {primaryFeature}
+                              </span>
+                            ) : null}
                           </div>
                           <div className="text-right">
-                            <p className="text-sm font-black text-slate-900">
+                            <p className={`text-sm font-black ${accent.text}`}>
                               {plan.isPaid ? `GHS ${plan.amount.toLocaleString()}` : 'Free'}
                             </p>
-                            <p className="text-[11px] text-slate-500">
+                            <p className="text-[11px] text-slate-500 font-semibold">
                               {plan.isPaid ? 'Annual' : 'Starter'}
                             </p>
                           </div>
                         </div>
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                           {isCurrent ? (
-                            <span className="inline-flex items-center rounded-full bg-violet-600 text-white text-[10px] font-bold px-2 py-0.5">
-                              Your Current Subscription
-                            </span>
-                          ) : null}
-                          {expiryText ? (
-                            <span className="inline-flex items-center rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold px-2 py-0.5">
-                              {expiryText}
+                            <span
+                              className={`inline-flex items-center rounded-full text-[10px] font-bold px-2 py-0.5 shadow-sm ${
+                                subscriptionProcessActive
+                                  ? 'bg-amber-500 text-slate-950'
+                                  : subscription?.isActive
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-violet-600 text-white'
+                              }`}
+                            >
+                              Your Current Subscription{subscription?.endsAt ? ` · ends ${formatDateTime(subscription.endsAt)}` : ''}
                             </span>
                           ) : null}
                         </div>
@@ -2530,32 +2967,32 @@ export default function AgentDashboard({
 
                       <div className="px-4 pb-4">
                           <div className="space-y-1.5 border-t border-slate-100 pt-3">
-                            {allPlanFeatures.map((feature) => {
-                              const hasFeature = plan.features.includes(feature);
-                              return (
-                                <div key={`${plan.id}-feature-${feature}`} className="flex items-center gap-2 text-xs">
-                                  {hasFeature ? (
-                                    <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
-                                  ) : (
-                                    <X size={13} className="text-red-500 shrink-0" />
-                                  )}
-                                  <span className={hasFeature ? 'text-slate-700' : 'text-slate-400'}>{feature}</span>
-                                </div>
-                              );
-                            })}
+                            {secondaryFeatures.map((feature) => (
+                              <div key={`${plan.id}-feature-${feature}`} className="flex items-start gap-2 text-xs">
+                                <CheckCircle2 size={13} className={`mt-0.5 shrink-0 ${accent.text}`} />
+                                <span className="font-semibold text-slate-700">{feature}</span>
+                              </div>
+                            ))}
                           </div>
                           <div className="mt-3">
                             <button
                               type="button"
-                              onClick={() => (canSubmit ? setConfirmPlanId(plan.id) : undefined)}
-                              disabled={!canSubmit || renewalSubmitting}
-                              className={`w-full rounded-lg px-3 py-2 text-xs font-semibold ${
-                                canSubmit
-                                  ? 'bg-violet-600 text-white hover:bg-violet-700'
-                                  : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                              }`}
+                              onClick={() => {
+                                if (!planActionLocked) {
+                                  setConfirmPlanId(plan.id);
+                                }
+                              }}
+                              disabled={planActionLocked}
+                              className={`w-full rounded-lg px-3 py-2 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
+                                planActionLocked
+                                  ? 'bg-slate-100 text-slate-400 border border-slate-200'
+                                  : `${accent.chip} hover:opacity-90`
+                              } disabled:cursor-not-allowed disabled:opacity-70`}
                             >
                               {actionLabel}
+                              {subscriptionProcessActive ? (
+                                <XCircle size={13} className="text-rose-500 opacity-0 transition-opacity group-hover:opacity-100" />
+                              ) : null}
                             </button>
                           </div>
                         </div>
@@ -2564,7 +3001,7 @@ export default function AgentDashboard({
                 })}
               </div>
             </div>
-            <div className="px-5 py-4 border-t border-slate-100 flex items-center justify-end gap-2">
+            <div className="shrink-0 px-5 py-4 border-t border-slate-100 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={closeSubscriptionModal}
@@ -2587,20 +3024,20 @@ export default function AgentDashboard({
           aria-label="Confirm subscription request"
         >
           <div
-            className="w-full max-w-md bg-white rounded-2xl border border-slate-100 shadow-2xl overflow-hidden"
+            className="w-full max-w-md max-h-[calc(100vh-2rem)] bg-white rounded-2xl border border-slate-100 shadow-2xl overflow-hidden flex flex-col"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-slate-100">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-100">
               <h4 className="font-display text-lg font-black text-slate-900">Confirm Subscription Request</h4>
             </div>
-            <div className="px-5 py-4 space-y-2 text-sm">
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-2 text-sm">
               <p><span className="font-semibold text-slate-700">Agent:</span> {profile?.fullName || session.fullName}</p>
               <p><span className="font-semibold text-slate-700">Plan:</span> {confirmPlan?.label}</p>
               <p><span className="font-semibold text-slate-700">Duration:</span> {confirmPlan?.isPaid ? 'Annual' : 'Starter'}</p>
               <p><span className="font-semibold text-slate-700">Amount:</span> GHS {(confirmPlan?.amount || 0).toLocaleString()}</p>
               <p><span className="font-semibold text-slate-700">Action:</span> {confirmPlan?.id === currentPlanId ? 'Renew' : (confirmPlan?.rank || 0) > currentPlanRank ? 'Upgrade' : 'Subscribe'}</p>
             </div>
-            <div className="px-5 py-4 border-t border-slate-100 flex items-center justify-end gap-2">
+            <div className="shrink-0 px-5 py-4 border-t border-slate-100 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmPlanId(null)}
@@ -2622,6 +3059,89 @@ export default function AgentDashboard({
         </div>
       ) : null}
 
+      {paymentDetailsRequest ? (
+        <div
+          className="fixed inset-0 z-[72] bg-black/45 backdrop-blur-sm p-4 flex items-center justify-center"
+          onClick={closePaymentDetailsModal}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Payment details"
+        >
+          <div
+            className="w-full max-w-md max-h-[calc(100vh-2rem)] bg-slate-950 rounded-3xl border border-slate-800 shadow-2xl shadow-slate-950/30 overflow-hidden flex flex-col"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="shrink-0 px-5 py-4 border-b border-slate-800">
+              <h4 className="font-display text-lg font-black text-amber-200 flex items-center gap-2">
+                <CreditCard className="h-4 w-4 text-amber-300" />
+                Payment Details
+              </h4>
+            </div>
+            <div className="flex-1 min-h-0 px-5 py-4 flex items-center justify-center">
+              <div className="w-full space-y-3">
+                {renewalFeedback ? (
+                  <p className="text-xs text-amber-100 bg-amber-900/90 border border-amber-700 rounded-lg px-3 py-2">
+                    {renewalFeedback}
+                  </p>
+                ) : null}
+                <div className="rounded-3xl border border-slate-800 bg-slate-950 p-4 shadow-lg shadow-slate-950/10 space-y-3">
+                  <div className="rounded-3xl bg-slate-900 px-4 py-4 text-center text-white shadow-sm">
+                    <p className="text-[11px] uppercase tracking-[0.24em] text-slate-400">Amount due</p>
+                    <p className="mt-2 text-3xl font-semibold tracking-tight text-amber-200">
+                      GHS {paymentDetailsAmount.toLocaleString()}
+                    </p>
+                  </div>
+                  {paymentRecipientDisplay ? (
+                  <div className="rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-slate-200 text-right">
+                    <span className="min-w-0 flex items-baseline justify-end gap-1 whitespace-nowrap overflow-hidden">
+                      <span className="text-sm font-semibold text-white whitespace-nowrap leading-none">
+                        {paymentRecipientDisplay.primary}
+                      </span>
+                      {paymentRecipientDisplay.secondary ? (
+                        <span className="text-sm font-normal text-slate-400 whitespace-nowrap leading-none">
+                          ({paymentRecipientDisplay.secondary})
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
+                  ) : null}
+                  {paymentInstructions.instructionLines.length ? (
+                    <div className="rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-xs leading-5 text-slate-200 whitespace-pre-line">
+                      {paymentInstructions.instructionLines.join('\n')}
+                    </div>
+                  ) : paymentDetailsRequest.adminPaymentInstructions ? (
+                    <div className="rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-xs leading-5 text-slate-200 whitespace-pre-line">
+                      {paymentDetailsRequest.adminPaymentInstructions}
+                    </div>
+                  ) : null}
+                  <div className="flex items-center justify-between rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 text-[11px] font-semibold text-amber-200">
+                    <span>Window</span>
+                    <span>24 hrs</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openTransactionModal(paymentDetailsRequest.id)}
+                    className="w-full rounded-lg bg-amber-500 px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-950 shadow-sm shadow-amber-500/30 hover:bg-amber-400"
+                  >
+                    Upload payment proof
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="shrink-0 px-5 py-4 border-t border-slate-800 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={closePaymentDetailsModal}
+                disabled={renewalSubmitting}
+                className="px-4 py-2 text-sm font-semibold rounded-xl border border-slate-700 text-slate-300 hover:bg-slate-900 disabled:opacity-60"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {subscriptionModalOpen && transactionRequestId ? (
         <div
           className="fixed inset-0 z-[72] bg-black/45 backdrop-blur-sm p-4 flex items-center justify-center"
@@ -2631,27 +3151,32 @@ export default function AgentDashboard({
           aria-label="Complete subscription transaction"
         >
           <div
-            className="w-full max-w-md bg-white rounded-2xl border border-slate-100 shadow-2xl overflow-hidden"
+            className="w-full max-w-md max-h-[calc(100vh-2rem)] bg-slate-950 rounded-3xl border border-slate-800 shadow-2xl shadow-slate-950/30 overflow-hidden flex flex-col"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-slate-100">
-              <h4 className="font-display text-lg font-black text-slate-900">Complete Transaction</h4>
-              <p className="text-xs text-slate-500 mt-1">
-                Enter transaction ID and upload payment screenshot.
+            <div className="shrink-0 px-5 py-4 border-b border-slate-800">
+              <h4 className="font-display text-lg font-black text-amber-200">Upload Payment Proof</h4>
+              <p className="text-sm text-slate-400 mt-1">
+                Enter your transaction reference and upload a screenshot so admin can activate your subscription.
               </p>
             </div>
-            <div className="px-5 py-4 space-y-2.5">
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-3">
+              {renewalFeedback ? (
+                <p className="text-xs text-amber-100 bg-amber-900/90 border border-amber-700 rounded-lg px-3 py-2">
+                  {renewalFeedback}
+                </p>
+              ) : null}
               <input
                 value={transactionIdDraft}
                 onChange={(event) => setTransactionIdDraft(event.target.value)}
-                placeholder="Transaction ID"
-                className="input-field text-xs"
+                placeholder="Transaction reference"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500"
               />
               <label className="block">
-                <span className="text-[11px] text-slate-500 font-semibold">Payment screenshot</span>
+                <span className="text-[11px] text-slate-400 font-semibold">Payment screenshot</span>
                 <div
                   onClick={() => transactionProofInputRef.current?.click()}
-                  className="input-field text-xs mt-1 h-24 flex items-center justify-center text-slate-400 cursor-pointer"
+                  className="mt-1 h-24 w-full rounded-2xl border border-dashed border-slate-700 bg-slate-950 text-slate-400 flex items-center justify-center cursor-pointer"
                 >
                   {transactionProofDraft ? (
                     <div className="relative w-full h-24">
@@ -2666,7 +3191,7 @@ export default function AgentDashboard({
                           e.stopPropagation();
                           clearTransactionProof();
                         }}
-                        className="absolute top-1 right-1 w-7 h-7 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-600"
+                        className="absolute top-1 right-1 w-7 h-7 rounded-full bg-slate-900 border border-slate-700 flex items-center justify-center text-amber-200 hover:text-white"
                         aria-label="Remove image"
                       >
                         ×
@@ -2689,15 +3214,15 @@ export default function AgentDashboard({
                 value={transactionNoteDraft}
                 onChange={(event) => setTransactionNoteDraft(event.target.value)}
                 placeholder="Optional note"
-                className="input-field text-xs resize-none"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 resize-none focus:outline-none focus:ring-2 focus:ring-amber-500"
               />
             </div>
-            <div className="px-5 py-4 border-t border-slate-100 flex items-center justify-end gap-2">
+            <div className="shrink-0 px-5 py-4 border-t border-slate-800 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={closeTransactionModal}
                 disabled={renewalSubmitting}
-                className="px-4 py-2 text-sm font-semibold rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                className="px-4 py-2 text-sm font-semibold rounded-xl border border-slate-700 text-slate-300 hover:bg-slate-900 disabled:opacity-60"
               >
                 Cancel
               </button>
@@ -2705,7 +3230,7 @@ export default function AgentDashboard({
                 type="button"
                 onClick={() => void submitTransactionDetails()}
                 disabled={renewalSubmitting}
-                className="px-4 py-2 text-sm font-semibold rounded-lg bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-60"
+                className="px-4 py-2 text-sm font-semibold rounded-xl bg-amber-500 text-slate-950 shadow-sm shadow-amber-500/25 hover:bg-amber-400 disabled:opacity-60"
               >
                 {renewalSubmitting ? 'Sending...' : 'Confirm complete transaction'}
               </button>

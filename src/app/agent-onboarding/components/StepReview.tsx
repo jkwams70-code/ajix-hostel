@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import {
   BedDouble,
-  Building2,
   CheckCircle2,
   ChevronLeft,
   Droplets,
@@ -40,13 +39,18 @@ const amenityIconMap: Record<string, React.ElementType> = {
 
 type Props = {
   data: OnboardingData;
+  flow: 'full' | 'listing';
   onBack: () => void;
   onOpenDashboard?: () => void;
 };
 
-export default function StepReview({ data, onBack, onOpenDashboard }: Props) {
+export default function StepReview({ data, flow, onBack, onOpenDashboard }: Props) {
   const [launching, setLaunching] = useState(false);
   const [launched, setLaunched] = useState(false);
+  const isFullFlow = flow === 'full';
+  const totalSteps = isFullFlow ? 3 : 2;
+  const listingStepNumber = isFullFlow ? 2 : 1;
+  const roomsStepNumber = isFullFlow ? 3 : 2;
 
   const handleLaunch = async () => {
     const session = readAgentSession();
@@ -188,66 +192,82 @@ export default function StepReview({ data, onBack, onOpenDashboard }: Props) {
           </div>
           <div>
             <h2 className="font-display text-xl font-black text-white">Review and Launch</h2>
-            <p className="text-white/75 text-sm">Step 5 of 5 - Confirm your details before going live</p>
+            <p className="text-white/75 text-sm">Step {totalSteps} of {totalSteps} - Confirm your details before going live</p>
           </div>
         </div>
       </div>
 
       <div className="p-6 space-y-5">
-        <ReviewSection icon={User} title="Account" stepNumber={1} onEdit={() => {}}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="sm:col-span-2 flex items-center gap-3">
-              {data.account.avatar ? (
-                <img
-                  src={data.account.avatar}
-                  alt={`${data.account.fullName || 'Agent'} avatar`}
-                  className="w-12 h-12 rounded-full object-cover border border-slate-200"
-                />
-              ) : (
-                <div className="w-12 h-12 rounded-full border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-slate-400">
-                  <User size={16} />
+        {isFullFlow ? (
+          <ReviewSection icon={User} title="Account & Agency" stepNumber={1} onEdit={() => {}}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2 flex items-center gap-3">
+                {data.account.avatar ? (
+                  <img
+                    src={data.account.avatar}
+                    alt={`${data.account.fullName || 'Agent'} avatar`}
+                    className="w-12 h-12 rounded-full object-cover border border-slate-200"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-full border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-slate-400">
+                    <User size={16} />
+                  </div>
+                )}
+                <p className="text-xs text-slate-500">Profile photo shown on your public profile.</p>
+              </div>
+              <ReviewField label="Full Name" value={data.account.fullName || '-'} />
+              <ReviewField label="Email" value={data.account.email || '-'} />
+              <ReviewField label="Agency Name" value={data.agency.agencyName || '-'} />
+              <ReviewField label="City" value={data.agency.city || '-'} />
+              <div className="flex items-center gap-2">
+                <Phone size={13} className="text-slate-400" />
+                <span className="text-sm text-slate-700">{data.agency.phone || '-'}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <MessageCircle size={13} className="text-emerald-500" />
+                <span className="text-sm text-slate-700">{data.agency.whatsapp || '-'}</span>
+              </div>
+              <div className="sm:col-span-2">
+                <p className="text-xs font-bold text-slate-500 mb-1.5">Verification ID</p>
+                {data.agency.idImage ? (
+                  <img
+                    src={data.agency.idImage}
+                    alt="Verification ID"
+                    className="w-full max-w-sm h-40 rounded-xl object-cover border border-slate-200"
+                  />
+                ) : (
+                  <p className="text-xs text-slate-400 italic">No ID image uploaded yet.</p>
+                )}
+              </div>
+              {data.agency.schools.length > 0 && (
+                <div className="sm:col-span-2">
+                  <p className="text-xs font-bold text-slate-500 mb-1.5 flex items-center gap-1">
+                    <GraduationCap size={12} /> Schools Covered
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {data.agency.schools.map((school) => (
+                      <span
+                        key={`review-school-${school}`}
+                        className="text-xs font-semibold bg-violet-100 text-violet-700 px-2 py-0.5 rounded-md"
+                      >
+                        {school}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               )}
-              <p className="text-xs text-slate-500">Profile photo shown on your public profile.</p>
             </div>
-            <ReviewField label="Full Name" value={data.account.fullName || '-'} />
-            <ReviewField label="Email" value={data.account.email || '-'} />
+          </ReviewSection>
+        ) : (
+          <div className="rounded-2xl border border-violet-100 bg-violet-50/80 p-4">
+            <p className="text-sm font-semibold text-violet-900">Publishing under your agent account</p>
+            <p className="text-xs text-violet-700 mt-1">
+              This listing will go live on the profile attached to {data.agency.agencyName || data.account.fullName || 'your account'}.
+            </p>
           </div>
-        </ReviewSection>
+        )}
 
-        <ReviewSection icon={Building2} title="Agency Profile" stepNumber={2} onEdit={() => {}}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <ReviewField label="Agency Name" value={data.agency.agencyName || '-'} />
-            <ReviewField label="City" value={data.agency.city || '-'} />
-            <div className="flex items-center gap-2">
-              <Phone size={13} className="text-slate-400" />
-              <span className="text-sm text-slate-700">{data.agency.phone || '-'}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <MessageCircle size={13} className="text-emerald-500" />
-              <span className="text-sm text-slate-700">{data.agency.whatsapp || '-'}</span>
-            </div>
-            {data.agency.schools.length > 0 && (
-              <div className="sm:col-span-2">
-                <p className="text-xs font-bold text-slate-500 mb-1.5 flex items-center gap-1">
-                  <GraduationCap size={12} /> Schools Covered
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {data.agency.schools.map((school) => (
-                    <span
-                      key={`review-school-${school}`}
-                      className="text-xs font-semibold bg-violet-100 text-violet-700 px-2 py-0.5 rounded-md"
-                    >
-                      {school}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </ReviewSection>
-
-        <ReviewSection icon={Home} title="Hostel Listing" stepNumber={3} onEdit={() => {}}>
+        <ReviewSection icon={Home} title="Hostel Listing" stepNumber={listingStepNumber} onEdit={() => {}}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <ReviewField label="Hostel Name" value={data.listing.hostelName || '-'} />
             <ReviewField label="Nearest University" value={data.listing.school || '-'} />
@@ -287,7 +307,7 @@ export default function StepReview({ data, onBack, onOpenDashboard }: Props) {
           </div>
         </ReviewSection>
 
-        <ReviewSection icon={BedDouble} title="Room Details" stepNumber={4} onEdit={() => {}}>
+        <ReviewSection icon={BedDouble} title="Room Details" stepNumber={roomsStepNumber} onEdit={() => {}}>
           {data.rooms.length === 0 ? (
             <p className="text-sm text-slate-400 italic">No room details added yet.</p>
           ) : (
@@ -298,7 +318,7 @@ export default function StepReview({ data, onBack, onOpenDashboard }: Props) {
                   className="flex items-start justify-between p-3 bg-slate-50 rounded-xl border border-slate-100"
                 >
                     <div>
-                      <div className="font-semibold text-sm text-slate-800">{room.type || 'Unnamed type'}</div>
+                  <div className="font-semibold text-sm text-slate-800">{room.type || 'Unnamed type'}</div>
                     <div className="text-xs text-slate-500 mt-0.5">{room.totalRooms} rooms</div>
                     {room.amenities.length > 0 && (
                       <div className="flex flex-wrap gap-1 mt-1.5">

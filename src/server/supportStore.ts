@@ -246,6 +246,74 @@ export async function addSupportReply(input: {
   return { ok: true as const, thread: updatedThread };
 }
 
+export async function upsertAdminSupportNotice(input: {
+  ownerRole: 'student' | 'agent';
+  ownerKey: string;
+  ownerName: string;
+  subject: string;
+  message: string;
+}) {
+  const ownerKey = normalizeKey(input.ownerKey);
+  const ownerName = input.ownerName.trim();
+  const subject = normalizeText(input.subject);
+  const content = normalizeText(input.message);
+  if (!ownerKey || !ownerName || !subject || !content) {
+    return { ok: false as const, reason: 'invalid_input' as const };
+  }
+
+  let updatedThread: SupportThread | null = null;
+  await mutateStore((store) => {
+    const now = nowIso();
+    const existing = store.threads.find(
+      (thread) => thread.ownerRole === input.ownerRole && thread.ownerKey === ownerKey && thread.subject === subject
+    );
+
+    const message = {
+      id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      senderRole: 'admin' as const,
+      senderName: 'AJIX Admin',
+      senderKey: 'admin',
+      content,
+      createdAt: now,
+    };
+
+    if (existing) {
+      const next: SupportThread = {
+        ...existing,
+        ownerName,
+        status: 'open',
+        updatedAt: now,
+        messages: [...existing.messages, message],
+      };
+      const index = store.threads.findIndex((thread) => thread.id === existing.id);
+      if (index >= 0) {
+        store.threads[index] = next;
+      }
+      updatedThread = next;
+      return;
+    }
+
+    const next: SupportThread = {
+      id: `sup_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      ownerRole: input.ownerRole,
+      ownerKey,
+      ownerName,
+      subject,
+      status: 'open',
+      messages: [message],
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.threads.unshift(next);
+    updatedThread = next;
+  });
+
+  if (!updatedThread) {
+    return { ok: false as const, reason: 'failed' as const };
+  }
+  return { ok: true as const, thread: updatedThread };
+}
+
 export async function listSupportThreadsForUser(input: {
   ownerRole: 'student' | 'agent';
   ownerKey: string;
@@ -265,4 +333,3 @@ export async function listAllSupportThreads() {
   const store = await loadStore();
   return store.threads.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
-

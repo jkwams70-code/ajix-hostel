@@ -44,6 +44,7 @@ type AgentAgencyProfile = {
   city: string;
   idType: string;
   idNumber: string;
+  idImage?: string;
 };
 
 type StoredAgentProfile = {
@@ -85,7 +86,13 @@ function cloneStore(store: AgentProfileStore): AgentProfileStore {
         rooms: [...listing.rooms],
         listing: { ...listing.listing, rules: [...listing.listing.rules], photos: [...listing.listing.photos] },
       })),
-      agency: profile.agency ? { ...profile.agency, schools: [...profile.agency.schools] } : null,
+      agency: profile.agency
+        ? {
+            ...profile.agency,
+            schools: [...profile.agency.schools],
+            idImage: profile.agency.idImage,
+          }
+        : null,
     })),
   };
 }
@@ -174,4 +181,27 @@ export async function saveAgentProfile(profile: StoredAgentProfile): Promise<voi
       store.profiles.push(profile);
     }
   });
+}
+
+export async function listAgentProfiles(): Promise<StoredAgentProfile[]> {
+  const store = await loadStore();
+  return store.profiles.map((profile) => ({
+    ...profile,
+    listings: profile.listings.map((listing) => ({
+      ...listing,
+      rooms: [...listing.rooms],
+      listing: {
+        ...listing.listing,
+        rules: [...listing.listing.rules],
+        photos: [...listing.listing.photos],
+      },
+    })),
+    agency: profile.agency
+      ? {
+          ...profile.agency,
+          schools: [...profile.agency.schools],
+          idImage: profile.agency.idImage,
+        }
+      : null,
+  }));
 }

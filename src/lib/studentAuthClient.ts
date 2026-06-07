@@ -55,7 +55,7 @@ export async function registerStudentAccount(payload: {
 }
 
 export async function loginStudentAccount(payload: {
-  email: string;
+  identifier: string;
   password: string;
 }): Promise<ApiResult<{ account: StudentAuthAccount }>> {
   try {

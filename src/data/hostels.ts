@@ -12,6 +12,7 @@ export type SchoolCatalogItem = {
   color: string;
   accent: string;
   emoji: string;
+  logoSrc?: string;
   popular: boolean;
 };
 
@@ -64,6 +65,7 @@ export const schoolCatalog: SchoolCatalogItem[] = [
     color: 'from-blue-600 to-indigo-700',
     accent: 'bg-blue-50 text-blue-700',
     emoji: 'UG',
+    logoSrc: '/School Logos/legon.png',
     popular: true,
   },
   {
@@ -77,6 +79,7 @@ export const schoolCatalog: SchoolCatalogItem[] = [
     color: 'from-emerald-600 to-teal-700',
     accent: 'bg-emerald-50 text-emerald-700',
     emoji: 'KS',
+    logoSrc: '/School Logos/Knust logo.png',
     popular: true,
   },
   {
@@ -90,6 +93,7 @@ export const schoolCatalog: SchoolCatalogItem[] = [
     color: 'from-orange-500 to-red-600',
     accent: 'bg-orange-50 text-orange-700',
     emoji: 'UD',
+    logoSrc: '/School Logos/uds.jpg',
     popular: false,
   },
   {
@@ -103,6 +107,7 @@ export const schoolCatalog: SchoolCatalogItem[] = [
     color: 'from-pink-500 to-rose-600',
     accent: 'bg-pink-50 text-pink-700',
     emoji: 'UH',
+    logoSrc: '/School Logos/uhas.png',
     popular: false,
   },
   {
@@ -116,6 +121,7 @@ export const schoolCatalog: SchoolCatalogItem[] = [
     color: 'from-violet-600 to-purple-700',
     accent: 'bg-violet-50 text-violet-700',
     emoji: 'UP',
+    logoSrc: '/School Logos/upsa.jpg',
     popular: false,
   },
   {
@@ -129,6 +135,7 @@ export const schoolCatalog: SchoolCatalogItem[] = [
     color: 'from-cyan-500 to-blue-600',
     accent: 'bg-cyan-50 text-cyan-700',
     emoji: 'UC',
+    logoSrc: '/School Logos/ucc.png',
     popular: false,
   },
   {
@@ -142,6 +149,7 @@ export const schoolCatalog: SchoolCatalogItem[] = [
     color: 'from-yellow-500 to-orange-500',
     accent: 'bg-yellow-50 text-yellow-700',
     emoji: 'UW',
+    logoSrc: '/School Logos/uew.jpg',
     popular: false,
   },
   {
@@ -155,6 +163,7 @@ export const schoolCatalog: SchoolCatalogItem[] = [
     color: 'from-slate-600 to-slate-800',
     accent: 'bg-slate-100 text-slate-700',
     emoji: 'GI',
+    logoSrc: '/School Logos/gimpa.jpg',
     popular: false,
   },
 ];

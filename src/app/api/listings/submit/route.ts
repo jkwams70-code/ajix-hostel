@@ -101,6 +101,13 @@ export async function POST(request: NextRequest) {
     rooms: normalizedRooms,
   });
 
+  if (!listingId) {
+    return NextResponse.json(
+      { ok: false, error: 'Agent subscription is required to publish listings or capacity has been reached.' },
+      { status: 403 }
+    );
+  }
+
   return NextResponse.json(
     { ok: true, data: { listingId } },
     { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }

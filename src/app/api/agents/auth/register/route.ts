@@ -7,7 +7,7 @@ import {
 } from '@/lib/agentAuth';
 import { registerAgentAuthAccount } from '@/server/agentAuthStore';
 import { normalizeImageValue } from '@/server/imageNormalization';
-import { recordSessionActivity } from '@/server/adminStore';
+import { recordSessionActivity, upsertPendingAgentVerification } from '@/server/adminStore';
 
 type RegisterPayload = {
   fullName?: string;
@@ -48,6 +48,20 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json({ ok: false, error: 'Invalid account details' }, { status: 400 });
   }
+
+  await upsertPendingAgentVerification({
+    accountEmail: registered.account.email,
+    fullName: registered.account.fullName,
+    avatar: registered.account.avatar,
+    agency: {
+      agencyName: registered.account.fullName,
+      phone: '',
+      whatsapp: '',
+      bio: '',
+      schools: [],
+      city: '',
+    },
+  });
 
   const secret = getAgentSessionSecret();
   if (!secret) {

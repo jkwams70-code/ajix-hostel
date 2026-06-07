@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAgentListingStatusesByEmail, updateAgentProfile } from '@/server/adminStore';
+import {
+  getAgentListingStatusesByEmail,
+  getAgentModerationByEmail,
+  updateAgentProfile,
+} from '@/server/adminStore';
 import { updateAgentAuthAccountIdentity } from '@/server/agentAuthStore';
 import { normalizeImageValue } from '@/server/imageNormalization';
 
@@ -74,9 +78,22 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: false, error: 'accountEmail is required' }, { status: 400 });
   }
 
-  const listings = await getAgentListingStatusesByEmail(accountEmail);
+  const [listings, moderation] = await Promise.all([
+    getAgentListingStatusesByEmail(accountEmail),
+    getAgentModerationByEmail(accountEmail),
+  ]);
   return NextResponse.json(
-    { ok: true, data: { listings } },
+    {
+      ok: true,
+      data: {
+        listings,
+        agentStatus: moderation?.status || 'active',
+        agentSuspensionReason: moderation?.suspendReason || '',
+        agentDeleteRequestedAt: moderation?.deleteRequestedAt || '',
+        agentDeleteDueAt: moderation?.deleteDueAt || '',
+        agentDeleteReason: moderation?.deleteReason || '',
+      },
+    },
     { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
   );
 }

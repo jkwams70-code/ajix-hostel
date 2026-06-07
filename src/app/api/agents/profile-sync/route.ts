@@ -5,6 +5,7 @@ import {
   getAgentSessionSecret,
 } from '@/lib/agentAuth';
 import { saveAgentProfile, getAgentProfileByEmail } from '@/server/agentProfileStore';
+import { syncAgentProfileListings, upsertPendingAgentVerification } from '@/server/adminStore';
 
 export async function POST(request: NextRequest) {
   const token = request.cookies.get(AGENT_SESSION_COOKIE)?.value || '';
@@ -48,6 +49,33 @@ export async function POST(request: NextRequest) {
       agency: payload.agency || null,
       listings: payload.listings || [],
       updatedAt: new Date().toISOString(),
+    });
+    await syncAgentProfileListings({
+      accountEmail: profileEmail,
+      fullName: payload.fullName || 'Agent',
+      avatar: payload.avatar || undefined,
+      agency: {
+        agencyName: payload.agency?.agencyName || '',
+        phone: payload.agency?.phone || '',
+        whatsapp: payload.agency?.whatsapp || '',
+        bio: payload.agency?.bio || '',
+        schools: Array.isArray(payload.agency?.schools) ? payload.agency?.schools : [],
+        city: payload.agency?.city || '',
+      },
+      listings: Array.isArray(payload.listings) ? payload.listings : [],
+    });
+    await upsertPendingAgentVerification({
+      accountEmail: profileEmail,
+      fullName: payload.fullName || 'Agent',
+      avatar: payload.avatar || undefined,
+      agency: {
+        agencyName: payload.agency?.agencyName || '',
+        phone: payload.agency?.phone || '',
+        whatsapp: payload.agency?.whatsapp || '',
+        bio: payload.agency?.bio || '',
+        schools: Array.isArray(payload.agency?.schools) ? payload.agency?.schools : [],
+        city: payload.agency?.city || '',
+      },
     });
 
     return NextResponse.json(

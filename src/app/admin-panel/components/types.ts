@@ -1,4 +1,4 @@
-export type ListingStatus = 'active' | 'pending' | 'rejected' | 'draft' | 'booked' | 'halted';
+export type ListingStatus = 'active' | 'pending' | 'rejected' | 'draft' | 'booked' | 'halted' | 'expired';
 export type AgentStatus = 'active' | 'suspended' | 'pending';
 
 export type AdminListing = {
@@ -11,6 +11,7 @@ export type AdminListing = {
   period: string;
   rating: number | null;
   reviewCount: number;
+  photos?: string[];
   roomTypes: string[];
   amenities: string[];
   rules?: string[];
@@ -46,15 +47,68 @@ export type AdminListing = {
 export type AdminAgent = {
   id: string;
   name: string;
+  avatar?: string;
   email: string;
   phone: string;
   schools: string[];
   listings: number;
   verified: boolean;
   status: AgentStatus;
+  flagged: boolean;
+  flagReason?: string;
+  accountState?: 'active' | 'pending_delete' | 'deleted';
+  deleteRequestedAt?: string;
+  deleteDueAt?: string;
+  deleteReason?: string;
+  deletedAt?: string;
+  purgeAt?: string;
   joinDate: string;
   avgRating: number | null;
   lastActivityAt: string;
+};
+
+export type AdminArchivedAgent = AdminAgent & {
+  archivedAt: string;
+};
+
+export type AdminArchivedListing = AdminListing & {
+  archivedAt: string;
+  deletedAgentEmail: string;
+  deletedAgentName: string;
+  deletionReason?: string;
+  purgeAt?: string;
+};
+
+export type AdminArchivedBooking = {
+  id: string;
+  listingId: string;
+  listingName: string;
+  agentId: string;
+  agentEmail: string;
+  studentEmail?: string;
+  roomType: string;
+  roomSelections: Array<{
+    roomId: string;
+    roomType: string;
+    quantity: number;
+    unitPrice: number | null;
+    period: string;
+    subtotal: number | null;
+  }>;
+  requestedRooms: number;
+  totalAmount: number | null;
+  studentName: string;
+  studentPhone: string;
+  note: string;
+  status: 'pending' | 'accepted' | 'released' | 'rejected' | 'cancelled';
+  createdAt: string;
+  updatedAt: string;
+  respondedAt?: string;
+  archivedAt: string;
+  deletedAgentEmail: string;
+  deletedAgentName: string;
+  deletionReason?: string;
+  purgeAt?: string;
 };
 
 export type AdminActivity = {
@@ -78,6 +132,9 @@ export type AdminActivity = {
 export type AdminDashboardData = {
   listings: AdminListing[];
   agents: AdminAgent[];
+  archivedAgents?: AdminArchivedAgent[];
+  archivedListings?: AdminArchivedListing[];
+  archivedBookings?: AdminArchivedBooking[];
   bookings?: Array<{
     id: string;
     listingId: string;
@@ -129,7 +186,8 @@ export type AdminAgentSubscription = {
   id: string;
   agentId: string;
   status: 'active' | 'inactive';
-  source: 'default' | 'manual' | 'trial' | 'subscription';
+  source: 'default' | 'manual' | 'trial' | 'promo' | 'subscription';
+  planLabel: string;
   startsAt: string;
   endsAt: string | null;
   note?: string;
@@ -190,41 +248,47 @@ export type AdminContactUnlock = {
   updatedAt: string;
 };
 
+export type AdminStudentSubscription = {
+  id: string;
+  viewerKey: string;
+  planId: 'member_7day' | 'member_30day' | 'member_356day' | 'unknown';
+  planLabel: string | null;
+  source: 'manual' | 'payment' | 'promo' | 'dev';
+  startsAt: string;
+  endsAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AdminStudentSubscriptionRequest = {
+  id: string;
+  studentEmail: string;
+  studentName: string;
+  planLabel: string;
+  amount: number;
+  status: 'pending' | 'accepted' | 'transaction_submitted' | 'activated' | 'rejected';
+  submittedAt: string;
+  updatedAt: string;
+  adminPaymentPhone?: string;
+  adminPaymentInstructions?: string;
+  transactionId?: string;
+  transactionProofImageUrl?: string;
+};
+
 export type AdminMonetizationData = {
   agentSubscriptions: AdminAgentSubscription[];
+  studentSubscriptions: AdminStudentSubscription[];
   recentUnlocks: AdminContactUnlock[];
   renewalRequests: AdminAgentRenewalRequest[];
   benefitGrants: AdminAgentBenefitGrant[];
-  studentAccessRequests: AdminStudentAccessRequest[];
-};
-
-export type AdminStudentAccessRequest = {
-  id: string;
-  viewerKey: string;
-  actorType: 'guest' | 'student';
-  studentEmail?: string;
-  guestName?: string;
-  guestPhone?: string;
-  guestEmail?: string;
-  planId: 'guest_7day' | 'member_annual';
-  planLabel: string;
-  durationDays: number;
-  amount: number;
-  paymentReference: string;
-  note?: string;
-  status: 'pending' | 'accepted' | 'transaction_submitted' | 'activated' | 'rejected';
-  adminPaymentPhone?: string;
-  adminPaymentInstructions?: string;
-  studentTransactionId?: string;
-  studentTransactionProofImageUrl?: string;
-  transactionSubmittedAt?: string;
-  activatedAt?: string;
-  submittedAt: string;
-  reviewedAt?: string;
-  reviewedBy?: string;
-  reviewNote?: string;
-  createdAt: string;
-  updatedAt: string;
+  studentRequests: AdminStudentSubscriptionRequest[];
+  publicHostelsReport?: {
+    items: AdminListing[];
+    totalCandidates: number;
+    visibleCount: number;
+    hiddenCount: number;
+    hiddenListings: AdminListing[];
+  };
 };
 
 export type AdminMonetizationResponse = {

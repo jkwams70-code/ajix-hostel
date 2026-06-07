@@ -1,9 +1,10 @@
 'use client';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import AppLogo from '@/components/ui/AppLogo';
 import BrandWordmark from '@/components/ui/BrandWordmark';
+import StudentSubscriptionPlans from '@/components/StudentSubscriptionPlans';
 import {
   deleteStudentAccount,
   getStudentSessionAccount,
@@ -12,7 +13,7 @@ import {
   registerStudentAccount,
   type StudentAuthAccount,
 } from '@/lib/studentAuthClient';
-import { LogIn, Menu, UserPlus, X } from 'lucide-react';
+import { CreditCard, Eye, EyeOff, LogIn, Menu, UserPlus, X } from 'lucide-react';
 
 const navLinks = [
   { label: 'Find Hostels', href: '/homepage' },
@@ -36,12 +37,65 @@ type SupportThread = {
   updatedAt: string;
 };
 
+type StudentSubscriptionSignalRequest = {
+  id: string;
+  status: 'pending' | 'accepted' | 'transaction_submitted' | 'activated' | 'rejected';
+  reviewedAt?: string | null;
+  transactionSubmittedAt?: string | null;
+  activatedAt?: string | null;
+  submittedAt: string;
+  updatedAt?: string | null;
+};
+
+function buildStudentSubscriptionSignalKey(requests: StudentSubscriptionSignalRequest[] | undefined): string | null {
+  const signalRequest = requests?.find(
+    (request) => request.status === 'accepted' || request.status === 'rejected' || request.status === 'activated'
+  );
+  if (!signalRequest) {
+    return null;
+  }
+  return `${signalRequest.id}|${signalRequest.status}|${signalRequest.reviewedAt || ''}|${signalRequest.activatedAt || ''}|${signalRequest.submittedAt}|${signalRequest.updatedAt || ''}`;
+}
+
 function broadcastStudentAuthRefresh() {
   if (typeof window === 'undefined') {
     return;
   }
   window.localStorage.setItem('ajix_student_auth_refresh', String(Date.now()));
   window.dispatchEvent(new Event('ajix_student_auth_refresh'));
+}
+
+const STUDENT_SUPPORT_SEEN_KEY = 'ajix_student_support_seen_at_v1';
+
+function readSupportSeenAt(key: string): number {
+  if (typeof window === 'undefined') {
+    return 0;
+  }
+  const value = Number(window.localStorage.getItem(key));
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function writeSupportSeenAt(key: string, value: number) {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  window.localStorage.setItem(key, String(value));
+}
+
+function getLatestAdminMessageTimestamp(threads: SupportThread[]): number {
+  let latest = 0;
+  threads.forEach((thread) => {
+    thread.messages.forEach((message) => {
+      if (message.senderRole !== 'admin') {
+        return;
+      }
+      const timestamp = new Date(message.createdAt).getTime();
+      if (Number.isFinite(timestamp) && timestamp > latest) {
+        latest = timestamp;
+      }
+    });
+  });
+  return latest;
 }
 
 export default function PublicTopbar() {
@@ -51,21 +105,29 @@ export default function PublicTopbar() {
   const [studentSession, setStudentSession] = useState<StudentAuthAccount | null>(null);
   const [studentBookingCount, setStudentBookingCount] = useState(0);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
-  const [authFullName, setAuthFullName] = useState('');
-  const [authPhone, setAuthPhone] = useState('');
+  const [authUsername, setAuthUsername] = useState('');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [authConfirmPassword, setAuthConfirmPassword] = useState('');
+  const [authPasswordVisible, setAuthPasswordVisible] = useState(false);
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authMessage, setAuthMessage] = useState<string | null>(null);
+  const [authFieldErrors, setAuthFieldErrors] = useState<Record<string, string>>({});
   const [deleteStudentModalOpen, setDeleteStudentModalOpen] = useState(false);
   const [deletingStudent, setDeletingStudent] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
   const [supportThreads, setSupportThreads] = useState<SupportThread[]>([]);
+  const [studentSubscriptionOpen, setStudentSubscriptionOpen] = useState(false);
   const [supportLoading, setSupportLoading] = useState(false);
+  const supportLoadedRef = useRef(false);
   const [supportSubject, setSupportSubject] = useState('');
   const [supportMessageDraft, setSupportMessageDraft] = useState('');
   const [supportReplyDrafts, setSupportReplyDrafts] = useState<Record<string, string>>({});
   const [activeSupportReplyThreadId, setActiveSupportReplyThreadId] = useState<string | null>(null);
+  const [studentAuthModalOpen, setStudentAuthModalOpen] = useState(false);
+  const [studentSubscriptionSignalKey, setStudentSubscriptionSignalKey] = useState<string | null>(null);
+  const [seenStudentSubscriptionSignalKey, setSeenStudentSubscriptionSignalKey] = useState<string | null>(null);
+  const [supportSeenAt, setSupportSeenAt] = useState<number>(0);
   const studentPanelRef = useRef<HTMLDivElement | null>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -76,14 +138,14 @@ export default function PublicTopbar() {
     }
   };
 
+
   const refreshSession = async () => {
     const session = await getStudentSessionAccount();
     setStudentSession(session);
     setStudentMenuOpen(false);
     if (session) {
       setAuthEmail(session.email || '');
-      setAuthFullName(session.fullName || '');
-      setAuthPhone(session.phone || '');
+      setAuthUsername(session.fullName || '');
       try {
         const response = await fetch('/api/bookings/student', {
           method: 'GET',
@@ -106,6 +168,28 @@ export default function PublicTopbar() {
     }
   };
 
+  const refreshStudentSubscriptionSignal = async () => {
+    if (!studentSession) {
+      setStudentSubscriptionSignalKey(null);
+      return;
+    }
+    try {
+      const response = await fetch('/api/students/subscription', { cache: 'no-store' });
+      if (!response.ok) {
+        return;
+      }
+      const payload = (await response.json()) as {
+        ok?: boolean;
+        data?: { requests?: StudentSubscriptionSignalRequest[] };
+      };
+      if (payload.ok) {
+        setStudentSubscriptionSignalKey(buildStudentSubscriptionSignalKey(payload.data?.requests));
+      }
+    } catch {
+      // ignore subscription badge refresh errors
+    }
+  };
+
   useEffect(() => {
     // Warm-up primary routes so first navigation responds quicker.
     router.prefetch('/homepage');
@@ -116,12 +200,77 @@ export default function PublicTopbar() {
   }, [router]);
 
   useEffect(() => {
+    if (!studentSession) {
+      setStudentSubscriptionSignalKey(null);
+      setSeenStudentSubscriptionSignalKey(null);
+      return;
+    }
+    void refreshStudentSubscriptionSignal();
+  }, [studentSession?.email]);
+
+  const studentSupportSeenKey = useMemo(
+    () =>
+      studentSession?.email
+        ? `${STUDENT_SUPPORT_SEEN_KEY}:${studentSession.email.toLowerCase()}`
+        : STUDENT_SUPPORT_SEEN_KEY,
+    [studentSession?.email]
+  );
+
+  useEffect(() => {
+    setSupportSeenAt(readSupportSeenAt(studentSupportSeenKey));
+  }, [studentSupportSeenKey]);
+
+  useEffect(() => {
     const wantsStudentAuth = searchParams.get('studentAuth') === '1';
     if (wantsStudentAuth) {
       setStudentPanelOpen(true);
       setMobileOpen(false);
     }
   }, [searchParams]);
+
+  useEffect(() => {
+  const onForceOpenPanel = () => {
+      if (studentSession) {
+        setStudentMenuOpen(true);
+        setStudentPanelOpen(false);
+        setStudentAuthModalOpen(false);
+      } else {
+        // open a full-screen auth modal so the user can sign in without leaving current page
+        setStudentAuthModalOpen(true);
+        setStudentPanelOpen(false);
+        setStudentMenuOpen(false);
+      }
+      setMobileOpen(false);
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem('ajix_force_open_student_panel');
+      }
+    };
+
+    window.addEventListener('ajix_force_open_student_panel', onForceOpenPanel);
+    return () => {
+      window.removeEventListener('ajix_force_open_student_panel', onForceOpenPanel);
+    };
+  }, [studentSession]);
+
+  useEffect(() => {
+    const onForceOpenSubscription = () => {
+      setSeenStudentSubscriptionSignalKey(studentSubscriptionSignalKey);
+      setStudentSubscriptionOpen(true);
+      setStudentMenuOpen(false);
+      setStudentPanelOpen(false);
+      setMobileOpen(false);
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem('ajix_force_open_student_subscription');
+      }
+    };
+
+    window.addEventListener('ajix_force_open_student_subscription', onForceOpenSubscription);
+    return () => {
+      window.removeEventListener('ajix_force_open_student_subscription', onForceOpenSubscription);
+    };
+  }, [studentSubscriptionSignalKey]);
+
+
 
   useEffect(() => {
     if ((!studentPanelOpen && !studentMenuOpen) || mobileOpen) {
@@ -147,37 +296,58 @@ export default function PublicTopbar() {
   }, [studentPanelOpen, studentMenuOpen, mobileOpen]);
 
   const handleStudentAuth = async () => {
-    if (!authEmail.trim() || !authPassword.trim()) {
-      setAuthMessage('Enter email and password.');
-      return;
+    const errors: Record<string, string> = {};
+
+    if (!authEmail.trim()) {
+      errors.email = 'Email address or phone number is required.';
     }
-    if (authMode === 'signup' && (!authFullName.trim() || !authPhone.trim())) {
-      setAuthMessage('Full name and phone are required for sign up.');
+    if (!authPassword.trim()) {
+      errors.password = 'Password is required.';
+    }
+
+    if (authMode === 'signup') {
+      if (!authUsername.trim()) {
+        errors.username = 'Username is required.';
+      }
+      if (!authConfirmPassword.trim()) {
+        errors.confirmPassword = 'Confirm password is required.';
+      } else if (authPassword.trim() && authPassword !== authConfirmPassword) {
+        errors.confirmPassword = 'Passwords do not match.';
+      }
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setAuthFieldErrors(errors);
+      setAuthMessage(null);
       return;
     }
 
     setAuthSubmitting(true);
     setAuthMessage(null);
+    setAuthFieldErrors({});
     try {
+      const identifier = authEmail.trim();
+      const isEmail = identifier.includes('@');
       const result =
         authMode === 'signup'
           ? await registerStudentAccount({
-              fullName: authFullName.trim(),
-              email: authEmail.trim().toLowerCase(),
-              phone: authPhone.trim(),
+              fullName: authUsername.trim(),
+              email: isEmail ? identifier.toLowerCase() : '',
+              phone: isEmail ? '' : identifier,
               password: authPassword,
             })
           : await loginStudentAccount({
-              email: authEmail.trim().toLowerCase(),
+              identifier,
               password: authPassword,
             });
       if (!result.ok) {
-        setAuthMessage(result.error || 'Unable to continue with sign in.');
+        setAuthMessage(result.error || 'Account not found or wrong email/phone/password.');
         return;
       }
 
       setStudentSession(result.data.account);
       setAuthPassword('');
+      setAuthConfirmPassword('');
       setAuthMessage('Signed in successfully.');
       setStudentPanelOpen(false);
       setStudentMenuOpen(true);
@@ -224,12 +394,37 @@ export default function PublicTopbar() {
     }
   };
 
-  const loadSupportThreads = async () => {
+  const openStudentSubscriptions = () => {
+    setSeenStudentSubscriptionSignalKey(studentSubscriptionSignalKey);
+    setStudentSubscriptionOpen(true);
+    setStudentMenuOpen(false);
+    setStudentPanelOpen(false);
+    setMobileOpen(false);
+  };
+
+  const hasUnreadStudentSubscriptionSignal = Boolean(
+    studentSubscriptionSignalKey && studentSubscriptionSignalKey !== seenStudentSubscriptionSignalKey
+  );
+
+  const hasUnreadSupportMessages = useMemo(
+    () => getLatestAdminMessageTimestamp(supportThreads) > supportSeenAt,
+    [supportThreads, supportSeenAt]
+  );
+
+  const markSupportMessagesSeen = useCallback(() => {
+    const nextSeenAt = Date.now();
+    setSupportSeenAt(nextSeenAt);
+    writeSupportSeenAt(studentSupportSeenKey, nextSeenAt);
+  }, [studentSupportSeenKey]);
+
+  const loadSupportThreads = useCallback(async () => {
     if (!studentSession) {
       return;
     }
     try {
-      setSupportLoading(true);
+      if (!supportLoadedRef.current) {
+        setSupportLoading(true);
+      }
       const response = await fetch('/api/support?role=student', { cache: 'no-store' });
       if (!response.ok) {
         return;
@@ -240,11 +435,31 @@ export default function PublicTopbar() {
       };
       if (payload.ok && Array.isArray(payload.data?.threads)) {
         setSupportThreads(payload.data.threads);
+        supportLoadedRef.current = true;
       }
     } finally {
-      setSupportLoading(false);
+      if (!supportLoadedRef.current) {
+        setSupportLoading(false);
+      }
     }
-  };
+  }, [studentSession]);
+
+  useEffect(() => {
+    if (!studentSession) {
+      setSupportThreads([]);
+      return;
+    }
+    void loadSupportThreads();
+    const pollId = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+      void loadSupportThreads();
+    }, 60000);
+    return () => {
+      window.clearInterval(pollId);
+    };
+  }, [loadSupportThreads, studentSession]);
 
   const submitSupportThread = async () => {
     if (!supportSubject.trim() || !supportMessageDraft.trim()) {
@@ -318,13 +533,21 @@ export default function PublicTopbar() {
   }, [supportOpen, activeSupportReplyThreadId]);
 
   const renderStudentAuthForm = (mobile = false) => (
-      <div className={`${mobile ? '' : 'p-3'} space-y-2`}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void handleStudentAuth();
+        }}
+        className={`${mobile ? '' : 'p-3'} space-y-2`}
+      >
       <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={() => {
             setAuthMode('signin');
             setAuthMessage(null);
+            setAuthConfirmPassword('');
+            setAuthFieldErrors({});
           }}
           className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg border ${
             authMode === 'signin'
@@ -339,6 +562,7 @@ export default function PublicTopbar() {
           onClick={() => {
             setAuthMode('signup');
             setAuthMessage(null);
+            setAuthFieldErrors({});
           }}
           className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg border ${
             authMode === 'signup'
@@ -349,41 +573,120 @@ export default function PublicTopbar() {
           <UserPlus size={12} /> Create account
         </button>
       </div>
-      <p className="text-[11px] text-slate-500">
-        Prefer not to sign in? Continue as guest while booking.
-      </p>
       {authMode === 'signup' ? (
         <>
-          <input
-            value={authFullName}
-            onChange={(event) => setAuthFullName(event.target.value)}
-            placeholder="Full name"
-            className="input-field text-xs"
-          />
-          <input
-            value={authPhone}
-            onChange={(event) => setAuthPhone(event.target.value)}
-            placeholder="Phone number"
-            className="input-field text-xs"
-          />
+          <div>
+            <input
+              value={authUsername}
+              onChange={(event) => {
+                setAuthUsername(event.target.value);
+                if (authFieldErrors.username) {
+                  setAuthFieldErrors((previous) => ({ ...previous, username: '' }));
+                }
+              }}
+              placeholder="Username"
+              className="input-field text-xs"
+              aria-invalid={Boolean(authFieldErrors.username)}
+            />
+            {authFieldErrors.username ? (
+              <p className="text-[11px] text-rose-600">{authFieldErrors.username}</p>
+            ) : null}
+          </div>
+          <div>
+            <input
+              value={authEmail}
+              onChange={(event) => {
+                setAuthEmail(event.target.value);
+                if (authFieldErrors.email) {
+                  setAuthFieldErrors((previous) => ({ ...previous, email: '' }));
+                }
+              }}
+              placeholder="Email address or phone number"
+              className="input-field text-xs"
+              aria-invalid={Boolean(authFieldErrors.email)}
+            />
+            {authFieldErrors.email ? (
+              <p className="text-[11px] text-rose-600">{authFieldErrors.email}</p>
+            ) : null}
+          </div>
         </>
+      ) : (
+        <div>
+          <input
+            value={authEmail}
+            onChange={(event) => {
+              setAuthEmail(event.target.value);
+              if (authFieldErrors.email) {
+                setAuthFieldErrors((previous) => ({ ...previous, email: '' }));
+              }
+            }}
+            placeholder="Email address or phone number"
+            className="input-field text-xs"
+            aria-invalid={Boolean(authFieldErrors.email)}
+          />
+          {authFieldErrors.email ? (
+            <p className="text-[11px] text-rose-600">{authFieldErrors.email}</p>
+          ) : null}
+        </div>
+      )}
+      <div className="relative">
+        <input
+          value={authPassword}
+          onChange={(event) => {
+            setAuthPassword(event.target.value);
+            if (authFieldErrors.password) {
+              setAuthFieldErrors((previous) => ({ ...previous, password: '' }));
+            }
+          }}
+          type={authPasswordVisible ? 'text' : 'password'}
+          placeholder="Password"
+          className="input-field text-xs pr-10"
+          aria-invalid={Boolean(authFieldErrors.password)}
+        />
+        {authFieldErrors.password ? (
+          <p className="text-[11px] text-rose-600">{authFieldErrors.password}</p>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => setAuthPasswordVisible((previous) => !previous)}
+          className="absolute inset-y-0 right-3 flex items-center text-slate-500"
+          tabIndex={-1}
+          aria-label={authPasswordVisible ? 'Hide password' : 'Show password'}
+        >
+          {authPasswordVisible ? <EyeOff size={16} /> : <Eye size={16} />}
+        </button>
+      </div>
+      {authMode === 'signup' ? (
+        <div className="relative">
+          <input
+            value={authConfirmPassword}
+            onChange={(event) => {
+              setAuthConfirmPassword(event.target.value);
+              if (authFieldErrors.confirmPassword) {
+                setAuthFieldErrors((previous) => ({ ...previous, confirmPassword: '' }));
+              }
+            }}
+            type={authPasswordVisible ? 'text' : 'password'}
+            placeholder="Confirm password"
+            className="input-field text-xs pr-10"
+            aria-invalid={Boolean(authFieldErrors.confirmPassword)}
+          />
+          {authFieldErrors.confirmPassword ? (
+            <p className="text-[11px] text-rose-600">{authFieldErrors.confirmPassword}</p>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setAuthPasswordVisible((previous) => !previous)}
+            className="absolute inset-y-0 right-3 flex items-center text-slate-500"
+            tabIndex={-1}
+            aria-label={authPasswordVisible ? 'Hide password' : 'Show password'}
+          >
+            {authPasswordVisible ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+        </div>
       ) : null}
-      <input
-        value={authEmail}
-        onChange={(event) => setAuthEmail(event.target.value)}
-        placeholder="Email address"
-        className="input-field text-xs"
-      />
-      <input
-        value={authPassword}
-        onChange={(event) => setAuthPassword(event.target.value)}
-        type="password"
-        placeholder="Password"
-        className="input-field text-xs"
-      />
       <button
-        type="button"
-        onClick={() => void handleStudentAuth()}
+        type="submit"
         disabled={authSubmitting}
         className="w-full inline-flex items-center justify-center gap-2 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-black disabled:opacity-60"
       >
@@ -400,7 +703,7 @@ export default function PublicTopbar() {
           Sign in to save favorites, track your bookings, and auto-fill your details.
         </p>
       )}
-    </div>
+    </form>
   );
 
   const handleToggleMobileMenu = () => {
@@ -458,7 +761,7 @@ export default function PublicTopbar() {
             ))}
           </nav>
 
-          <div className="hidden md:flex items-center gap-2">
+          <div className="hidden md:flex items-center gap-2 relative">
             {studentSession ? (
               <>
                 <button
@@ -523,34 +826,46 @@ export default function PublicTopbar() {
                   <p className="text-sm font-bold text-slate-900">{studentBookingCount.toLocaleString()}</p>
                 </button>
               </div>
-              <div className="mt-2 flex justify-between">
+              <div className="mt-4 grid grid-cols-4 gap-2">
                 <button
                   type="button"
                   onClick={() => {
+                    markSupportMessagesSeen();
                     setSupportOpen(true);
                     void loadSupportThreads();
                   }}
-                  className="text-xs font-semibold text-violet-700 hover:text-violet-800"
+                  className="relative rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-center text-xs font-semibold text-violet-700 hover:bg-violet-100 transition-colors"
                 >
                   Messages
+                  {hasUnreadSupportMessages ? (
+                    <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
+                  ) : null}
                 </button>
-              </div>
-              <div className="mt-3 flex justify-end">
+                <button
+                  type="button"
+                  onClick={openStudentSubscriptions}
+                  className="relative rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-center text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  Subscriptions
+                  {hasUnreadStudentSubscriptionSignal ? (
+                    <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-white" />
+                  ) : null}
+                </button>
                 <button
                   type="button"
                   onClick={() => setDeleteStudentModalOpen(true)}
-                  className="mr-4 text-xs font-semibold text-red-600 hover:text-red-700"
+                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-center text-xs font-semibold text-red-600 hover:bg-red-100 transition-colors"
                 >
-                  Delete account
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleStudentLogout()}
-                  className="text-xs font-semibold text-slate-700 hover:text-violet-700"
-                >
-                  Sign out
+                  Delete
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() => void handleStudentLogout()}
+                className="w-full mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                Sign out
+              </button>
             </div>
           ) : null}
         </div>
@@ -567,51 +882,94 @@ export default function PublicTopbar() {
           />
         ) : null}
 
+        {studentAuthModalOpen ? (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div
+              className="absolute inset-0 bg-black/50"
+              onClick={() => setStudentAuthModalOpen(false)}
+            />
+            <div className="relative w-full max-w-md rounded-2xl bg-white p-4 shadow-2xl z-10">
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setStudentAuthModalOpen(false)}
+                  className="text-xs font-semibold text-slate-600 hover:text-slate-800"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="mt-2">
+                {renderStudentAuthForm(true)}
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {studentSubscriptionOpen ? (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div
+              className="absolute inset-0 bg-black/50"
+              onClick={() => setStudentSubscriptionOpen(false)}
+            />
+            <div className="relative w-full max-w-5xl h-full max-h-[calc(100vh-2rem)] rounded-2xl bg-white shadow-2xl z-10 overflow-hidden flex flex-col">
+              <StudentSubscriptionPlans onClose={() => setStudentSubscriptionOpen(false)} />
+            </div>
+          </div>
+        ) : null}
+
         {mobileOpen && (
-          <div className="md:hidden border-t border-slate-100 py-3 animate-fade-in space-y-2">
+          <div className="md:hidden absolute top-full left-0 right-0 bg-white border-b border-slate-200 shadow-lg rounded-b-2xl p-3 space-y-2 z-40">
             {studentSession ? (
-              <div className="px-4 py-2">
-                <p className="text-xs font-semibold text-emerald-700">Student: {studentSession.fullName}</p>
-                <div className="mt-2 grid grid-cols-2 gap-2">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">{studentSession.fullName}</p>
+                <p className="text-xs text-slate-500 mt-0.5">{studentSession.email}</p>
+                <div className="mt-4 space-y-3">
                   <button
                     type="button"
-                    onClick={openStudentSaved}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-semibold text-slate-700"
+                    onClick={() => {
+                      markSupportMessagesSeen();
+                      setSupportOpen(true);
+                      void loadSupportThreads();
+                      setMobileOpen(false);
+                    }}
+                    className="relative w-full rounded-lg border border-transparent bg-violet-50 px-4 py-3 text-left text-xs font-semibold text-violet-700 hover:bg-violet-100 transition-colors"
                   >
-                    Saved ({(studentSession.favoriteHostelIds?.length || 0).toLocaleString()})
+                    Messages
+                    {hasUnreadSupportMessages ? (
+                      <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
+                    ) : null}
                   </button>
                   <button
                     type="button"
-                    onClick={openStudentBookings}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-semibold text-slate-700"
+                    onClick={openStudentSubscriptions}
+                    className="relative w-full rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
                   >
-                    Bookings ({studentBookingCount.toLocaleString()})
+                    Subscriptions
+                    {hasUnreadStudentSubscriptionSignal ? (
+                      <span className="absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-white" />
+                    ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteStudentModalOpen(true);
+                      setMobileOpen(false);
+                    }}
+                    className="w-full rounded-lg border border-transparent bg-red-50 px-4 py-3 text-left text-xs font-semibold text-red-600 hover:bg-red-100 transition-colors"
+                  >
+                    Delete account
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileOpen(false);
+                      void handleStudentLogout();
+                    }}
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+                  >
+                    Sign out
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleStudentLogout()}
-                  className="mt-2 text-xs font-semibold text-slate-700 hover:text-violet-700"
-                >
-                  Sign out
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSupportOpen(true);
-                    void loadSupportThreads();
-                  }}
-                  className="ml-3 mt-2 text-xs font-semibold text-violet-700 hover:text-violet-800"
-                >
-                  Messages
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteStudentModalOpen(true)}
-                  className="ml-3 mt-2 text-xs font-semibold text-red-600 hover:text-red-700"
-                >
-                  Delete account
-                </button>
               </div>
             ) : (
               <div>
@@ -808,6 +1166,7 @@ export default function PublicTopbar() {
           </div>
         </div>
       )}
+
     </header>
   );
 }
